@@ -322,6 +322,11 @@
 
   function flash(el) {
     if (!el) return;
+    // Unfold whatever holds it (the roster lives in the folded "Manage crew" section): a lit
+    // row inside a closed <details> is a tap that shows nothing.
+    for (var d = el.parentElement; d; d = d.parentElement) {
+      if (d.tagName === "DETAILS" && !d.open) d.open = true;
+    }
     el.classList.add("ntfhi");
     el.scrollIntoView({ block: "center", behavior: "smooth" });
     setTimeout(function () { el.classList.remove("ntfhi"); }, 4000);

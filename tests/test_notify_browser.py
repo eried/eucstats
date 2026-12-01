@@ -223,7 +223,9 @@ def test_rider_tap_highlights_the_row(browser, world):  # noqa: F811
         _ready(pg)
         pg.goto(f"{world['base']}/#crews/mine/rider/{world['mem_handle']}",
                 wait_until="domcontentloaded")
-        pg.wait_for_selector(f'[data-handle="{world["mem_handle"]}"].ntfhi', state="attached",
+        # visible, not just present: the roster sits in the folded "Manage crew" section,
+        # and a lit row inside a closed <details> is a tap that shows nothing
+        pg.wait_for_selector(f'[data-handle="{world["mem_handle"]}"].ntfhi', state="visible",
                              timeout=20000)
     finally:
         c.close()
