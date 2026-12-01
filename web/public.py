@@ -26,6 +26,11 @@ __HIDECFG__
 <meta property="og:type" content="website"/>
 <meta name="twitter:card" content="summary_large_image"/>
 <link rel="icon" type="image/png" href="/static/favicon.png"/>
+<link rel="manifest" href="/manifest.webmanifest"/>
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon-180.png"/>
+<meta name="theme-color" content="#070a16"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/><meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-title" content="EUC Stats"/>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"/>
 <link rel="stylesheet" href="/static/crews.css?v=__ASSETV__"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
@@ -1662,6 +1667,39 @@ def _crew_cfg(db):
             "rider_week_cap_km": RIDER_TILE_WEEK_CAP_KM,
             "palette": PALETTE, "patterns": list(PATTERNS),
             "min_app": MIN_APP}
+
+
+_MANIFEST = {
+    "name": "EUC Stats", "short_name": "EUC Stats",
+    "description": "Leaderboards, records, crews and a world heatmap for electric unicycle riders.",
+    "start_url": "/?source=app", "scope": "/", "display": "standalone",
+    "background_color": "#070a16", "theme_color": "#070a16",
+    "icons": [
+        {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        {"src": "/static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png",
+         "purpose": "maskable"},
+    ],
+}
+
+
+@public_router.get("/manifest.webmanifest")
+def manifest():
+    """What installing the site as an app reads: its name, icons and that it opens standalone."""
+    import json
+    from fastapi.responses import Response
+    return Response(json.dumps(_MANIFEST), media_type="application/manifest+json",
+                    headers={"Cache-Control": "public, max-age=3600"})
+
+
+@public_router.get("/sw.js")
+def service_worker():
+    """The service worker, from the root so its scope is the whole site. Never cached: a
+    stale worker is the one file that can outlive a deploy in the browser."""
+    from fastapi.responses import Response
+    body = (config.BASE_DIR / "web" / "static" / "sw.js").read_text(encoding="utf-8")
+    return Response(body, media_type="text/javascript",
+                    headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
 
 @public_router.get("/", response_class=HTMLResponse)
