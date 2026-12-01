@@ -73,8 +73,17 @@ def test_letting_someone_in_tells_the_members(db, sent):
     crews.join(db, "new", c.clan_id)
     sent.clear()
     crews.decide(db, "lead", c.clan_id, "new", True)
-    assert _to(sent) == ["lead", "mem", "off"]
+    # the leader who let them in already knows: only the others are told
+    assert _to(sent) == ["mem", "off"]
     assert all(p["tag"] == "crew:join" for _, p in sent)
+
+
+def test_an_officer_letting_someone_in_is_not_told_but_the_leader_is(db, sent):
+    c = _crew(db, "approval")
+    crews.join(db, "new", c.clan_id)
+    sent.clear()
+    crews.decide(db, "off", c.clan_id, "new", True)
+    assert _to(sent) == ["lead", "mem"]
 
 
 def test_declining_sends_nothing(db, sent):

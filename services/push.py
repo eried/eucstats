@@ -233,6 +233,10 @@ def _record(db, endpoint: str, status: int) -> None:
         _bump("sent")
         return
     _bump("failed")
+    if status == 429:
+        # The push service asking us to slow down says nothing about the device: it stays,
+        # and its count of real failures is left alone.
+        return
     if status in (404, 410) or (sub.fail_count or 0) + 1 >= MAX_FAILS:
         forget(db, endpoint)
         _bump("removed")

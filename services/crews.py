@@ -592,7 +592,7 @@ def join(db, store_id: str, clan_id: str, invite_code: str | None = None) -> Cla
     return m
 
 
-def _notify(db, topic: str, clan, store_id: str) -> None:
+def _notify(db, topic: str, clan, store_id: str, by: str | None = None) -> None:
     """Tell the crew. Best-effort: the join has already happened whatever this does."""
     try:
         from services import push
@@ -605,7 +605,7 @@ def _notify(db, topic: str, clan, store_id: str) -> None:
             rider.public_id = secrets.token_hex(8)
             db.commit()
         push.publish(db, topic, {"clan_id": clan.clan_id, "slug": clan.slug, "crew": clan.name,
-                                 "store_id": store_id,
+                                 "store_id": store_id, "by": by,
                                  "name": rider.display_name if rider else "?",
                                  "handle": rider.public_id if rider else "",
                                  "n": _active_members(db, clan.clan_id)})
@@ -713,7 +713,7 @@ def decide(db, actor: str, clan_id: str, store_id: str, accept: bool) -> None:
         m.left_at = utcnow()
     db.commit()
     if accept:
-        _notify(db, "crew:join", db.get(Clan, clan_id), store_id)
+        _notify(db, "crew:join", db.get(Clan, clan_id), store_id, by=actor)
 
 
 def last_fold(db, store_id: str) -> dict | None:

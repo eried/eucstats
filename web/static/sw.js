@@ -13,7 +13,7 @@ self.addEventListener("push", function (e) {
   e.waitUntil(self.registration.showNotification(d.title || "EUC Stats", {
     body: d.body || "",
     icon: "/static/icons/icon-192.png",
-    badge: "/static/favicon.png",
+    badge: "/static/icons/badge-96.png",
     tag: d.tag || undefined,
     data: { url: d.url || "/" }
   }));

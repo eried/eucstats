@@ -179,3 +179,14 @@ def test_a_device_with_a_broken_key_is_counted_and_finally_forgotten(db, monkeyp
         push.publish(db, "test:ping", {"who": "Kari"})       # real _send_one, bad key
     db.expire_all()
     assert db.get(PushSubscription, "https://p/bad") is None
+
+
+def test_rate_limit_replies_never_forget_a_device(db, sent, fake_topic):
+    """429 is the push service saying "later", not "gone": a working device is kept."""
+    _sub(db, "https://p/1", topics=("test:ping",))
+    sent.status["code"] = 429
+    for _ in range(push.MAX_FAILS + 2):
+        push.publish(db, "test:ping", {"who": "Kari"})
+    db.expire_all()
+    row = db.get(PushSubscription, "https://p/1")
+    assert row is not None and (row.fail_count or 0) == 0

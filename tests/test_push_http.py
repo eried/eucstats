@@ -191,3 +191,36 @@ def test_state_reports_the_devices_language(client, db):
     client.post("/api/v1/push/subscribe", json=_subbody(lang="pl"))
     j = client.post("/api/v1/push/state", json={"endpoint": "https://push.example/dev1"}).json()
     assert j["lang"] == "pl"
+
+
+@pytest.mark.parametrize("topics", [5, [{}], [["crew:join"]], "crew:join", {"a": 1}])
+def test_malformed_topics_are_refused_not_a_server_error(client, db, topics):
+    _crew(db)
+    _signed_in(client, db, "mem")
+    body = _subbody()
+    body["topics"] = topics
+    assert client.post("/api/v1/push/subscribe", json=body).status_code == 422
+
+
+def test_a_second_tap_racing_the_first_is_harmless(client, db, monkeypatch):
+    """Two Turn on requests at once: the loser finds the row already written by the winner
+    between its lookup and its insert. It must still answer 200 with the device known."""
+    from sqlalchemy.orm import Session
+    _crew(db)
+    _signed_in(client, db, "mem")
+    assert client.post("/api/v1/push/subscribe", json=_subbody()).status_code == 200
+    real = Session.get
+    seen = {"n": 0}
+
+    def stale_get(self, cls, ident, *a, **k):
+        if cls is PushSubscription and seen["n"] == 0:
+            seen["n"] += 1
+            return None                 # the lookup ran before the other request committed
+        return real(self, cls, ident, *a, **k)
+
+    monkeypatch.setattr(Session, "get", stale_get)
+    r = client.post("/api/v1/push/subscribe", json=_subbody(lang="de"))
+    assert r.status_code == 200 and r.json()["known"] is True
+    db.expire_all()
+    rows = db.query(PushSubscription).all()
+    assert len(rows) == 1 and rows[0].lang == "de"

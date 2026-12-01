@@ -88,21 +88,30 @@ def subscribe(payload: dict, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(422, '{"code": "bad_subscription"}')
     if not settings.get_push(db)["enabled"]:
         raise HTTPException(403, '{"code": "push_disabled"}')
+    topics = payload.get("topics")
+    if topics is None:
+        topics = []
+    if not isinstance(topics, list) or not all(isinstance(t, str) for t in topics):
+        raise HTTPException(422, '{"code": "bad_topics"}')
     ws = _session(request, db)
     allowed = {t.id for t in push.topics_for(db, ws.store_id if ws else None)}
-    wanted = [t for t in dict.fromkeys(payload.get("topics") or []) if t in allowed]
+    wanted = [t for t in dict.fromkeys(topics) if t in allowed]
     lang = payload.get("lang") if isinstance(payload.get("lang"), str) else "en"
 
     row = db.get(PushSubscription, ep)
     if not wanted:
         # Following nothing is not a subscription: nothing would ever be sent to it, so it is
         # not stored (and an existing one is forgotten).
-        if row is not None:
-            push.forget(db, ep)
+        push.forget(db, ep)
         return _state(db, ws, None)
     if row is None:
-        row = PushSubscription(endpoint=ep, created_at=utcnow())
-        db.add(row)
+        # Insert-or-keep: a second tap racing the first may have written the row between the
+        # lookup above and here, and that must not be a database error.
+        from sqlalchemy.dialects.sqlite import insert
+        db.execute(insert(PushSubscription)
+                   .values(endpoint=ep, p256dh="", auth="", created_at=utcnow())
+                   .on_conflict_do_nothing(index_elements=["endpoint"]))
+        row = db.get(PushSubscription, ep)
     row.p256dh, row.auth, row.lang = keys["p256dh"], keys["auth"], lang[:16]
     row.session_id = ws.session_id if ws else None
     row.store_id = ws.store_id if ws else None

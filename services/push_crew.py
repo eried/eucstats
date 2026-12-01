@@ -26,7 +26,9 @@ def _riders(ev: dict, lang: str) -> str:
 JOIN = push.register(push.Topic(
     id="crew:join", label_key="push.topic.crew_join", section="crew", needs_pass=True,
     roles=None,
-    recipients=lambda db, ev: [s for s in _active(db, ev["clan_id"]) if s != ev["store_id"]],
+    # Not the rider who joined, nor the leader or officer who let them in: both already know.
+    recipients=lambda db, ev: [s for s in _active(db, ev["clan_id"])
+                               if s not in (ev["store_id"], ev.get("by"))],
     render=lambda ev, lang: (ev["crew"], push.text("push.crew.join.body", lang,
                                                    name=ev["name"], r=_riders(ev, lang))),
     url=lambda ev: f"/#crews/mine/rider/{ev['handle']}",

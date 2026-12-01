@@ -73,3 +73,15 @@ def test_a_tap_prefers_the_map_window_and_never_strands_on_another_page(client):
     sw = client.get("/sw.js").text
     assert 'pathname === "/"' in sw
     assert ".navigate(url)" in sw and "openWindow(url)" in sw
+
+
+def test_android_badge_is_a_white_silhouette_on_transparent(client):
+    """Android draws the status-bar badge from the image's alpha alone, so a full-square
+    colour icon becomes a solid blob. The badge is white where the logo is, clear elsewhere."""
+    with Image.open(ICONS / "badge-96.png") as im:
+        assert im.size == (96, 96)
+        px = list(im.convert("RGBA").getdata())
+    assert all(a == 0 or (r, g, b) == (255, 255, 255) for r, g, b, a in px)
+    assert px[0][3] == 0                                  # the corner is clear
+    assert sum(1 for p in px if p[3] > 0) > 96 * 96 // 10  # and there is a shape
+    assert 'badge: "/static/icons/badge-96.png"' in client.get("/sw.js").text

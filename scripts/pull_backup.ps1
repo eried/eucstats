@@ -8,7 +8,8 @@ somewhere else. It only reads from the server and never changes anything there.
   powershell -ExecutionPolicy Bypass -File scripts\pull_backup.ps1
   powershell -ExecutionPolicy Bypass -File scripts\pull_backup.ps1 -Dest D:\eucstats-backups -Keep 14
 
-The copies hold rider data: keep -Dest outside any git repository.
+The copies hold rider data, and vapid.json is the push signing key: keep -Dest outside
+any git repository.
 #>
 param(
     [string]$Dest = "D:\eucstats-backups",
@@ -42,6 +43,17 @@ try {
         if ($got -ne [int64]$size) { Remove-Item "$target.part"; throw "size mismatch: got $got, expected $size" }
         Move-Item -Force "$target.part" $target
         Say ("copied {0} ({1:N1} MB)" -f $name, ($got / 1MB))
+    }
+
+    # The push signing key lives beside the database, not in it, so the snapshots above do
+    # not carry it. Without it every device must press Turn on again after a restore.
+    & $scp @opts "${HostName}:/opt/eucstats/data/vapid.json" (Join-Path $Dest "vapid.json.part")
+    if ($LASTEXITCODE -eq 0) {
+        Move-Item -Force (Join-Path $Dest "vapid.json.part") (Join-Path $Dest "vapid.json")
+        Say "copied vapid.json"
+    } else {
+        Remove-Item -ErrorAction SilentlyContinue (Join-Path $Dest "vapid.json.part")
+        Say "no vapid.json on the server yet"
     }
 
     # keep the newest $Keep scheduled copies; hand-made ones (other names) are never touched

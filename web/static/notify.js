@@ -182,6 +182,14 @@
   function fail() {
     var e = body() && body().querySelector(".ntferr");
     if (e) { e.textContent = T("push.error"); e.hidden = false; }
+    busy(false);
+  }
+
+  // While Turn on / Turn off is working, its buttons ignore further taps: a double tap
+  // would otherwise send two subscribes at once. A redraw brings fresh buttons back.
+  function busy(on) {
+    var b = body();
+    if (b) b.querySelectorAll('[data-act="on"],[data-act="off"]').forEach(function (x) { x.disabled = on; });
   }
 
   function subscribeWith(sub, topics) {
@@ -241,8 +249,9 @@
     b.querySelectorAll("[data-act]").forEach(function (btn) {
       btn.onclick = function () {
         var a = btn.dataset.act;
-        if (a === "on") turnOn();
-        else if (a === "off") turnOff();
+        if ((a === "on" || a === "off") && btn.disabled) return;
+        if (a === "on") { busy(true); turnOn(); }
+        else if (a === "off") { busy(true); turnOff(); }
         else if (a === "signin") {
           var c = document.getElementById("sheetclose");
           if (c) c.click();
