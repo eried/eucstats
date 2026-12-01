@@ -305,6 +305,9 @@ td.sub{color:var(--mut)}
 .cfgpop{position:fixed;left:14px;bottom:60px;z-index:900;display:none;flex-direction:column;gap:12px;min-width:264px;max-width:calc(100vw - 28px);background:linear-gradient(158deg,rgba(26,40,78,.86),rgba(8,12,26,.87));backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:12px;box-shadow:0 24px 70px rgba(0,0,0,.6);padding:14px}
 .cfgpop.open{display:flex}
 .csep{height:1px;background:var(--line);margin:2px 0}
+/* "Home screen" is 100px in Spanish and Italian; these two labels may take a second line
+   rather than end in an ellipsis. The rows above keep their one-line rule. */
+.crow.cwrap>span{white-space:normal;line-height:1.2;overflow:visible}
 /* The site's modal. Nothing here was reusable: `.cfgpop` is an anchored popover and the
    crews confirms are inline by design, so neither takes the page away from you. */
 .scrim{position:fixed;inset:0;z-index:2600;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(4,7,16,.72);backdrop-filter:blur(3px)}
@@ -1367,8 +1370,8 @@ function setupCfg(){
   // dialog works the real state out when it opens.
   function appRows(){
     const N=window.EUCNotify;
-    const home=N&&N.canInstall()?`<div class="crow"><span>${t("cfg.home")}</span><button id="instbtn" class="cbtn">${t("cfg.install")}</button></div>`:"";
-    const bell=N&&window.__PUSH__?`<div class="crow"><span>${t("cfg.notif")}</span><button id="ntfbtn" class="cbtn">${t("cfg.manage")}</button></div>`:"";
+    const home=N&&N.canInstall()?`<div class="crow cwrap"><span>${t("cfg.home")}</span><button id="instbtn" class="cbtn">${t("cfg.install")}</button></div>`:"";
+    const bell=N&&window.__PUSH__?`<div class="crow cwrap"><span>${t("cfg.notif")}</span><button id="ntfbtn" class="cbtn">${t("cfg.manage")}</button></div>`:"";
     return home||bell?`<div class="csep"></div>`+home+bell:"";
   }
   render();
