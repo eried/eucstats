@@ -383,3 +383,34 @@ def test_crews_still_starts_when_its_script_arrives_after_the_map(browser, world
         pg.wait_for_selector("#crewpanel", state="attached", timeout=10000)
     finally:
         c.close()
+
+
+def test_lost_squares_are_framed_clear_of_the_dock_and_the_chip(browser, world):  # noqa: F811
+    """Seen on dev: the bottom row of a "squares taken" outline sat under the dock."""
+    tiles = [f"14/{8437 + i % 2}/{4766 + i // 2}" for i in range(8)]   # 2 wide, 4 tall
+    db = _db()
+    try:
+        settings.set_meta(db, "push_alert:brwlost3",
+                          json.dumps({"crew": "Rival", "slug": "x", "tiles": tiles}))
+    finally:
+        db.close()
+    c, pg = _signed(browser, world, "ntf-mem")
+    try:
+        pg.set_viewport_size({"width": 1280, "height": 820})
+        _ready(pg)
+        pg.goto(f"{world['base']}/#crews/lost/brwlost3", wait_until="domcontentloaded")
+        pg.wait_for_function("() => window.__ntfLost && window.__ntfLost.n === 8", timeout=20000)
+        pg.wait_for_timeout(1500)                 # the fly-to
+        r = pg.evaluate("""() => {
+          const m = window.EUCMap, f = m.getSource('ntf-lost')._data.features;
+          let top = 1e9, bottom = -1e9;
+          f.forEach(x => x.geometry.coordinates[0].forEach(p => {
+            const s = m.project(p); top = Math.min(top, s.y); bottom = Math.max(bottom, s.y); }));
+          const dock = document.querySelector('.dock').getBoundingClientRect().top;
+          const chip = document.querySelector('.ntflost').getBoundingClientRect().bottom;
+          return { top, bottom, dock, chip };
+        }""")
+        assert r["bottom"] <= r["dock"], r
+        assert r["top"] >= r["chip"], r
+    finally:
+        c.close()

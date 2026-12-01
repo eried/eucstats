@@ -367,7 +367,12 @@
       var sec = getComputedStyle(document.documentElement).getPropertyValue("--sec").trim() || "#ff8ad8";
       m.addSource("ntf-lost", { type: "geojson", data: { type: "FeatureCollection", features: feats } });
       m.addLayer({ id: "ntf-lost", type: "line", source: "ntf-lost", paint: { "line-color": sec, "line-width": 2 } });
-      m.fitBounds([[w, s], [e, nn]], { padding: 60, maxZoom: 15, duration: 900 });
+      // Framed clear of what sits over the map: the dock below and the chip (top: 76px in
+      // notify.css, about 36px tall) above. A flat 60px put the bottom row under the dock.
+      var dock = document.querySelector(".dock");
+      var below = dock ? Math.max(60, window.innerHeight - dock.getBoundingClientRect().top + 24) : 60;
+      m.fitBounds([[w, s], [e, nn]], { padding: { top: 136, bottom: below, left: 60, right: 60 },
+                                       maxZoom: 15, duration: 900 });
       // Who took them, on the map, for as long as the outline shows.
       var chip = document.createElement("div");
       chip.className = "ntflost";
