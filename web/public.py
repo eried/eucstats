@@ -1602,14 +1602,14 @@ init().catch(()=>{const c=document.getElementById("chips");c.classList.add("show
 
 
 def _asset_version() -> str:
-    """A stamp from the crews assets' own timestamps.
+    """A stamp from the stamped assets' own timestamps (every file loaded with ?v=__ASSETV__).
 
     They are cached for a week, which is right for files whose names never change and wrong
     without this: a deploy would leave browsers on the old stylesheet for seven days. The
     stamp changes when the file does, so the cache is long AND correct.
     """
     v = 0
-    for name in ("crews.css", "crews.js"):
+    for name in ("crews.css", "crews.js", "notify.css", "notify.js"):
         f = config.BASE_DIR / "web" / "static" / name
         if f.exists():
             v = max(v, int(f.stat().st_mtime))

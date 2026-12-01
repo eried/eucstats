@@ -85,3 +85,19 @@ def test_android_badge_is_a_white_silhouette_on_transparent(client):
     assert px[0][3] == 0                                  # the corner is clear
     assert sum(1 for p in px if p[3] > 0) > 96 * 96 // 10  # and there is a shape
     assert 'badge: "/static/icons/badge-96.png"' in client.get("/sw.js").text
+
+
+@pytest.mark.parametrize("name", ["notify.js", "notify.css", "crews.js", "crews.css"])
+def test_a_changed_asset_changes_the_page_stamp(name):
+    """Assets are cached for a week; the ?v= stamp is what moves browsers on. A change to
+    notify.js alone left the stamp where it was, and the tap fix ran nowhere."""
+    import os
+    from web import public
+    f = config.BASE_DIR / "web" / "static" / name
+    st = f.stat()
+    try:
+        before = public._asset_version()
+        os.utime(f, (st.st_atime, st.st_mtime + 10_000_000))
+        assert public._asset_version() != before
+    finally:
+        os.utime(f, (st.st_atime, st.st_mtime))
