@@ -369,6 +369,9 @@
     if (/^#crews\//.test(location.hash)) routeTap(location.href);
   }
   if (document.readyState === "complete") routeOnLoad(); else window.addEventListener("load", routeOnLoad);
+  // And a hash changed in place (a link, or the service worker's navigate fallback), which
+  // reloads nothing and so never reaches the load handler.
+  window.addEventListener("hashchange", routeOnLoad);
 
   // A section's bell, wherever it is rendered. Captured on the document so a bell inside a
   // <summary> opens the dialog without folding the card under it, and so a re-render of the
