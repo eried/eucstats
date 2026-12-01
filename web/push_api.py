@@ -102,3 +102,13 @@ def unsubscribe(payload: dict, request: Request, db: Session = Depends(get_db)):
     if isinstance(ep, str) and ep:
         push.forget(db, ep)
     return {"ok": True}
+
+
+@router.get("/alert/{alert_id}")
+def alert(alert_id: str, db: Session = Depends(get_db)):
+    """The squares behind one "squares taken" alert, for the map a tap opens."""
+    from services import push_crew
+    a = push_crew.alert(db, alert_id)
+    if a is None:
+        raise HTTPException(404, '{"code": "no_alert"}')
+    return a

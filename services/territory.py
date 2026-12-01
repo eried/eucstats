@@ -1583,11 +1583,13 @@ def rebuild(db, window_days: int = WINDOW_DAYS, zoom: int = T.DEFAULT_ZOOM,
     # Counted per (loser, winner) pair; the recap picks the biggest. Ground going from nobody
     # to somebody is a crew riding, not a takeover, so only tiles that HAD a holder count.
     flips: dict[tuple[str, str], int] = {}
+    lost_tiles: dict[str, dict[str, list[str]]] = {}     # loser -> winner -> tiles, for push
     for _tile, _was in prev.items():
         _p = T.parse(_tile)
         _now = holder_of.get((_p[1], _p[2])) if _p else None
         if _now and _was and _now != _was:
             flips[(_was, _now)] = flips.get((_was, _now), 0) + 1
+            lost_tiles.setdefault(_was, {}).setdefault(_now, []).append(_tile)
     buckets = bucket(holder_of)
     # Where anybody has actually ridden this window, plus every square touching it. This is
     # what keeps "where to ride next" off the water -- see the filter in targets_for. Built
@@ -1884,6 +1886,12 @@ def rebuild(db, window_days: int = WINDOW_DAYS, zoom: int = T.DEFAULT_ZOOM,
         telegram.check_crew_events(db, flips)
     except Exception:
         _log.exception("territory: crew milestones failed")
+    # "Our squares are taken" alerts. Same rule as the milestones: never stops a redraw.
+    try:
+        from services import push_crew
+        push_crew.crew_squares_lost(db, acc, lost_tiles)
+    except Exception:
+        _log.exception("territory: squares-taken alerts failed")
 
     return {"crews": len(payload["crews"]), "tiles": len(won), "held": len(cells_flat) // 5,
             "regions": len(regions_out), "bytes": p.stat().st_size,
