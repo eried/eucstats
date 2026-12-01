@@ -53,6 +53,13 @@ def _retention_once() -> None:
             pairing.sweep(db)
         except Exception:
             logger.exception("pairing sweep failed")
+        try:
+            from services.flags import settle_stale_flags, REVIEW_DAYS
+            n = settle_stale_flags(db)
+            if n:
+                health._append(f"review  {n} flagged trip(s) unreviewed for {REVIEW_DAYS} days, rejected")
+        except Exception:
+            logger.exception("settling stale flags failed")
         health.heartbeat(db)                     # periodic health snapshot -> data/health.log
     finally:
         db.close()

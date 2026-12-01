@@ -1543,7 +1543,7 @@ async function init(){
   // rather than taking the header down with it.
   try{CC=await j("/crews/champions");}catch(_){CC=null;}
   renderHeader();
-  const _ps=(window.__CFG__&&typeof window.__CFG__.poll_secs==="number")?window.__CFG__.poll_secs:30; if(_ps>0)setInterval(pollStats,_ps*1000);
+  const _ps=(window.__CFG__&&typeof window.__CFG__.poll_secs==="number")?window.__CFG__.poll_secs:30; if(_ps>0){setInterval(()=>{if(!document.hidden)pollStats();},_ps*1000);/* a hidden tab asked every 30 s: 4,280 polls a week from 58 page loads */document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollStats();});}
   // maxZoom stops where the coarse ~1-3km privacy-grid heat still reads well; past this the bins
   // can't be flattened without washing the screen, and street-level rider presence isn't shown.
   map=new maplibregl.Map({container:"map",style:STYLES[MAPSTYLE],center:[rlon,rlat],zoom:1.5,maxZoom:13.23,attributionControl:true});
