@@ -168,3 +168,14 @@ def test_request_is_encrypted_for_the_device_and_signed():
     assert "k=" + push_keys.public_key() in headers["Authorization"]
     plain = http_ece.decrypt(body, private_key=dev, auth_secret=auth, version="aes128gcm")
     assert plain == b'{"title":"x"}'
+
+
+def test_a_device_with_a_broken_key_is_counted_and_finally_forgotten(db, monkeypatch, fake_topic):
+    """A key that cannot encrypt must count as a failed delivery, not raise past the books."""
+    monkeypatch.setattr(push, "SYNC", True)
+    settings.set_push(db, True)
+    _sub(db, "https://p/bad", topics=("test:ping",))
+    for _ in range(push.MAX_FAILS):
+        push.publish(db, "test:ping", {"who": "Kari"})       # real _send_one, bad key
+    db.expire_all()
+    assert db.get(PushSubscription, "https://p/bad") is None

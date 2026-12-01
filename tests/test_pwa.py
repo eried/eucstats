@@ -64,3 +64,12 @@ def test_page_head_links_manifest_and_touch_icon(client):
     assert 'rel="apple-touch-icon" href="/static/icons/apple-touch-icon-180.png"' in head
     assert '<meta name="theme-color" content="#070a16"' in head
     assert '<meta name="apple-mobile-web-app-capable" content="yes"' in head
+
+
+def test_a_tap_prefers_the_map_window_and_never_strands_on_another_page(client):
+    """notificationclick cannot be fired headless, so the rule is read off the worker: a
+    window on the map page is preferred, and any other window is navigated, not just
+    messaged (nothing on /admin listens)."""
+    sw = client.get("/sw.js").text
+    assert 'pathname === "/"' in sw
+    assert ".navigate(url)" in sw and "openWindow(url)" in sw

@@ -596,7 +596,14 @@ def _notify(db, topic: str, clan, store_id: str) -> None:
     """Tell the crew. Best-effort: the join has already happened whatever this does."""
     try:
         from services import push
+        from models import publishable_handle
         rider = db.get(Rider, store_id)
+        # The tap link goes to every member, so it gets the roster's guard (`_handle` in
+        # crews_api): a handle that is not the opaque 16-hex shape is re-minted, never sent.
+        if rider is not None and not publishable_handle(rider.public_id):
+            import secrets
+            rider.public_id = secrets.token_hex(8)
+            db.commit()
         push.publish(db, topic, {"clan_id": clan.clan_id, "slug": clan.slug, "crew": clan.name,
                                  "store_id": store_id,
                                  "name": rider.display_name if rider else "?",

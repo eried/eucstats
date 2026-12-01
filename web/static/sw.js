@@ -27,14 +27,20 @@ self.addEventListener("notificationclick", function (e) {
   var url = (e.notification.data && e.notification.data.url) || "/";
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true })
     .then(function (list) {
-      for (var i = 0; i < list.length; i++) {
-        var c = list[i];
-        if (new URL(c.url).origin === self.location.origin) {
-          return c.focus().then(function (fc) {
-            (fc || c).postMessage({ type: "open", url: url });
-            return fc;
-          });
-        }
+      var mine = list.filter(function (c) { return new URL(c.url).origin === self.location.origin; });
+      // The map page, if one is open: it listens for "open" and routes without a reload.
+      var map = mine.filter(function (c) { return new URL(c.url).pathname === "/"; })[0];
+      if (map) {
+        return map.focus().then(function (fc) {
+          (fc || map).postMessage({ type: "open", url: url });
+          return fc;
+        });
+      }
+      // Another of our pages (admin, a crew's own page): nothing there listens, so move it.
+      var other = mine[0];
+      if (other && other.navigate) {
+        return other.navigate(url).then(function (c) { return (c || other).focus(); })
+          .catch(function () { return self.clients.openWindow(url); });
       }
       return self.clients.openWindow(url);
     }));

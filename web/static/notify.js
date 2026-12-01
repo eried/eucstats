@@ -98,6 +98,15 @@
     return out;
   }
 
+  function sameKey(sub, key) {
+    var k = sub && sub.options && sub.options.applicationServerKey;
+    if (!k) return true;                        // the browser does not say: trust it
+    var a = new Uint8Array(k);
+    if (a.length !== key.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i] !== key[i]) return false;
+    return true;
+  }
+
   function lang() {
     try { return document.documentElement.lang || "en"; } catch (e) { return "en"; }
   }
@@ -175,9 +184,24 @@
     if (e) { e.textContent = T("push.error"); e.hidden = false; }
   }
 
-  function subscribeWith(sub) {
-    return post("/subscribe", { subscription: sub.toJSON(), lang: lang(), topics: ticked() })
-      .then(function (st) { view.state = st; view.sub = sub; draw(); });
+  function subscribeWith(sub, topics) {
+    return post("/subscribe", { subscription: sub.toJSON(), lang: lang(), topics: topics || ticked() })
+      .then(function (st) { view.state = st; view.sub = sub; draw(); return st; });
+  }
+
+  // Alerts are written on the server in the language the device last told it. Told again
+  // whenever it may have changed: the language picker, opening the dialog, and each load.
+  function syncLang() {
+    if (!pushable() || Notification.permission !== "granted") return Promise.resolve();
+    return currentSub().then(function (sub) {
+      if (!sub) return null;
+      return post("/state", { endpoint: sub.endpoint }).then(function (st) {
+        if (st.known && st.following.length && st.lang !== lang()) {
+          return post("/subscribe", { subscription: sub.toJSON(), lang: lang(), topics: st.following });
+        }
+        return null;
+      });
+    }).catch(function () {});
   }
 
   function turnOn() {
@@ -187,8 +211,16 @@
         .then(function (rk) {
           var reg = rk[0];
           if (!reg) throw new Error("no service worker");
+          var key = keyBytes(rk[1].key);
+          var fresh = function () {
+            return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+          };
+          // A subscription made against another key (the server's key was replaced, say by a
+          // restore without data/vapid.json) can never receive anything: swap it, don't reuse it.
           return reg.pushManager.getSubscription().then(function (s) {
-            return s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(rk[1].key) });
+            if (!s) return fresh();
+            if (sameKey(s, key)) return s;
+            return s.unsubscribe().catch(function () {}).then(fresh);
           });
         })
         .then(subscribeWith);
@@ -238,7 +270,11 @@
     return currentSub().then(function (sub) {
       view.sub = sub;
       return post("/state", { endpoint: sub ? sub.endpoint : null });
-    }).then(function (st) { view.state = st; draw(); }).catch(function () { view.state = null; fail(); });
+    }).then(function (st) {
+      view.state = st;
+      draw();
+      if (st.known && st.following.length && st.lang !== lang()) syncLang();
+    }).catch(function () { view.state = null; fail(); });
   }
 
   function open(section) {
@@ -289,6 +325,7 @@
   function clearLost() {
     var m = window.EUCMap;
     if (lostTimer) { clearTimeout(lostTimer); lostTimer = null; }
+    document.querySelectorAll(".ntflost").forEach(function (c) { c.remove(); });
     try {
       if (m.getLayer("ntf-lost")) m.removeLayer("ntf-lost");
       if (m.getSource("ntf-lost")) m.removeSource("ntf-lost");
@@ -313,6 +350,12 @@
       m.addSource("ntf-lost", { type: "geojson", data: { type: "FeatureCollection", features: feats } });
       m.addLayer({ id: "ntf-lost", type: "line", source: "ntf-lost", paint: { "line-color": sec, "line-width": 2 } });
       m.fitBounds([[w, s], [e, nn]], { padding: 60, maxZoom: 15, duration: 900 });
+      // Who took them, on the map, for as long as the outline shows.
+      var chip = document.createElement("div");
+      chip.className = "ntflost";
+      chip.setAttribute("role", "status");
+      chip.textContent = T("push.crew.lost.body", { crew: a.crew, n: feats.length });
+      document.body.appendChild(chip);
       m.once("click", clearLost);
       lostTimer = setTimeout(clearLost, 20000);
       window.__ntfLost = { crew: a.crew, n: feats.length };
@@ -363,7 +406,7 @@
         routeTap(e.data.url);
       }
     });
-    window.addEventListener("load", function () { registration(); });
+    window.addEventListener("load", function () { registration().then(syncLang); });
   }
   function routeOnLoad() {
     if (/^#crews\//.test(location.hash)) routeTap(location.href);
@@ -384,5 +427,5 @@
     open(b.dataset.section || "crew");
   }, true);
 
-  window.EUCNotify = { open: open, install: install, canInstall: canInstall, routeTap: routeTap, bell: ICON_BELL };
+  window.EUCNotify = { syncLang: syncLang, open: open, install: install, canInstall: canInstall, routeTap: routeTap, bell: ICON_BELL };
 })();

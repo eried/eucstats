@@ -33,6 +33,18 @@ def _limit(request: Request) -> None:
                             headers={"Retry-After": str(ratelimit.retry_after(key, window_s=60.0))})
 
 
+def _key_ok(v, size: int, first: bytes = b"") -> bool:
+    """A browser key: urlsafe base64 of exactly `size` bytes (a P-256 point starts 0x04)."""
+    import base64
+    if not isinstance(v, str) or len(v) > 200:
+        return False
+    try:
+        raw = base64.urlsafe_b64decode(v + "=" * (-len(v) % 4))
+    except Exception:
+        return False
+    return len(raw) == size and raw.startswith(first)
+
+
 def _session(request: Request, db: Session):
     return pairing.session(db, request.cookies.get(pairing.COOKIE), scope="crew")
 
@@ -47,6 +59,7 @@ def _state(db: Session, ws, endpoint: str | None) -> dict:
     return {"enabled": settings.get_push(db)["enabled"],
             "signed_in": ws is not None,
             "known": sub is not None,
+            "lang": sub.lang if sub is not None else None,
             "following": following,
             "topics": [{"id": t.id, "label_key": t.label_key, "section": t.section}
                        for t in push.topics_for(db, store_id)]}
@@ -71,7 +84,7 @@ def subscribe(payload: dict, request: Request, db: Session = Depends(get_db)):
     ep = sub.get("endpoint") if isinstance(sub, dict) else None
     keys = (sub.get("keys") or {}) if isinstance(sub, dict) else {}
     if (not isinstance(ep, str) or not ep.startswith("https://") or len(ep) > MAX_ENDPOINT
-            or not isinstance(keys.get("p256dh"), str) or not isinstance(keys.get("auth"), str)):
+            or not _key_ok(keys.get("p256dh"), 65, b"") or not _key_ok(keys.get("auth"), 16)):
         raise HTTPException(422, '{"code": "bad_subscription"}')
     if not settings.get_push(db)["enabled"]:
         raise HTTPException(403, '{"code": "push_disabled"}')
@@ -81,6 +94,12 @@ def subscribe(payload: dict, request: Request, db: Session = Depends(get_db)):
     lang = payload.get("lang") if isinstance(payload.get("lang"), str) else "en"
 
     row = db.get(PushSubscription, ep)
+    if not wanted:
+        # Following nothing is not a subscription: nothing would ever be sent to it, so it is
+        # not stored (and an existing one is forgotten).
+        if row is not None:
+            push.forget(db, ep)
+        return _state(db, ws, None)
     if row is None:
         row = PushSubscription(endpoint=ep, created_at=utcnow())
         db.add(row)

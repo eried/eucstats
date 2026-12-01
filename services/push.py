@@ -198,8 +198,10 @@ def _build_request(sub: dict, payload: str) -> tuple[str, dict, bytes]:
 def _send_one(sub: dict, payload: str) -> int:
     """Send one message; returns the HTTP status (0 when the request itself failed)."""
     import httpx
-    url, headers, body = _build_request(sub, payload)
     try:
+        # Inside the try: a key the browser handed us that cannot encrypt is a failed
+        # delivery like any other, so it is counted and the device eventually forgotten.
+        url, headers, body = _build_request(sub, payload)
         r = httpx.post(url, headers=headers, content=body, timeout=10.0)
         return r.status_code
     except Exception:

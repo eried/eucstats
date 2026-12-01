@@ -5,6 +5,8 @@ Push itself cannot be delivered to a headless browser, so `pushManager` is stubb
 init script: everything up to the POST to /subscribe is the page's own code.
 """
 import json
+import re
+import time
 from datetime import timedelta
 
 import pytest
@@ -21,7 +23,7 @@ IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/60
 STUB = """
 (() => {
   const fake = { endpoint: 'https://push.example/ntf-browser',
-    toJSON() { return { endpoint: this.endpoint, keys: { p256dh: 'pk', auth: 'au' } }; },
+    toJSON() { return { endpoint: this.endpoint, keys: { p256dh: 'BAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8', auth: 'AAECAwQFBgcICQoLDA0ODw' } }; },
     unsubscribe() { has = null; return Promise.resolve(true); } };
   let has = null;
   if (window.PushManager) {
@@ -223,5 +225,99 @@ def test_rider_tap_highlights_the_row(browser, world):  # noqa: F811
                 wait_until="domcontentloaded")
         pg.wait_for_selector(f'[data-handle="{world["mem_handle"]}"].ntfhi', state="attached",
                              timeout=20000)
+    finally:
+        c.close()
+
+
+def _turn_on(pg):
+    _my_crew(pg)
+    pg.click("details.crewmine-wrap > summary .ntfbell")
+    _topics(pg)
+    pg.click("#sheetbody [data-act=on]")
+    pg.wait_for_selector("#sheetbody [data-act=off]", timeout=10000)
+    pg.click("#sheetclose")
+
+
+def _row_lang():
+    db = _db()
+    try:
+        r = db.get(models.PushSubscription, "https://push.example/ntf-browser")
+        return r.lang if r else None
+    finally:
+        db.close()
+
+
+def test_changing_language_reaches_the_server(browser, world):  # noqa: F811
+    c, pg = _signed(browser, world, "ntf-mem")
+    try:
+        _ready(pg)
+        _turn_on(pg)
+        assert _row_lang().startswith("en")
+        pg.wait_for_function("() => document.querySelector('#cfg .crow')", timeout=20000)
+        pg.evaluate("() => { const s = document.getElementById('langsel'); s.value = 'de';"
+                    " s.dispatchEvent(new Event('change')); }")
+        for _ in range(50):
+            if _row_lang() == "de":
+                break
+            time.sleep(0.2)
+        assert _row_lang() == "de"
+    finally:
+        c.close()
+        db = _db()
+        try:
+            from services import push
+            push.forget(db, "https://push.example/ntf-browser")
+        finally:
+            db.close()
+
+
+def test_lost_tap_names_the_taking_crew(browser, world):  # noqa: F811
+    tiles = [f"14/{8437 + i}/{4767}" for i in range(3)]
+    db = _db()
+    try:
+        settings.set_meta(db, "push_alert:brwlost2",
+                          json.dumps({"crew": "Wheel Wolves", "slug": "x", "tiles": tiles}))
+    finally:
+        db.close()
+    c, pg = _signed(browser, world, "ntf-mem")
+    try:
+        _ready(pg)
+        pg.goto(f"{world['base']}/#crews/lost/brwlost2", wait_until="domcontentloaded")
+        pg.wait_for_selector(".ntflost", timeout=20000)
+        assert "Wheel Wolves" in pg.inner_text(".ntflost")
+    finally:
+        c.close()
+
+
+def test_a_subscription_made_with_another_key_is_replaced(browser, world):  # noqa: F811
+    """After the server's key changes (a restore without data/vapid.json), the browser still
+    holds a subscription for the old key; Turn on must swap it, not reuse it."""
+    stale = """
+    (() => {
+      window.__calls = [];
+      const mk = (ep, key) => ({ endpoint: ep, options: { applicationServerKey: key },
+        toJSON() { return { endpoint: this.endpoint, keys: { p256dh: '%s', auth: '%s' } }; },
+        unsubscribe() { window.__calls.push('unsub'); has = null; return Promise.resolve(true); } });
+      let has = mk('https://push.example/ntf-stale', new Uint8Array([4, 1, 2, 3]).buffer);
+      PushManager.prototype.getSubscription = function () { return Promise.resolve(has); };
+      PushManager.prototype.subscribe = function (o) { window.__calls.push('sub');
+        has = mk('https://push.example/ntf-fresh', o.applicationServerKey); return Promise.resolve(has); };
+    })();
+    """ % tuple(re.findall(r"p256dh: '([^']+)', auth: '([^']+)'", STUB)[0])
+    c, pg = _signed(browser, world, "ntf-mem")
+    c.add_init_script(stale)
+    try:
+        _ready(pg)
+        _my_crew(pg)
+        pg.click("details.crewmine-wrap > summary .ntfbell")
+        _topics(pg)
+        pg.click("#sheetbody [data-act=on]")
+        pg.wait_for_selector("#sheetbody [data-act=off]", timeout=10000)
+        assert pg.evaluate("() => window.__calls") == ["unsub", "sub"]
+        db = _db()
+        try:
+            assert db.get(models.PushSubscription, "https://push.example/ntf-fresh") is not None
+        finally:
+            db.close()
     finally:
         c.close()

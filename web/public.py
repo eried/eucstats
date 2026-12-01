@@ -1353,7 +1353,7 @@ function setupCfg(){
         `<button id="introbtn" class="cbtn"${on?'':' disabled'}>${t("cfg.replay")}</button>`+
       `</span></div>`+appRows();
     const lsel=cfg.querySelector("#langsel");
-    if(lsel)lsel.onchange=async()=>{LANG=lsel.value;try{localStorage.setItem("eucstats_lang",LANG);}catch(e){}_shareLang(LANG);await ensureLang(LANG);applyI18n();renderHeader();animateChips();const p=openPanel;if(p){openPanel=null;HANDLERS[p]();}render();};
+    if(lsel)lsel.onchange=async()=>{LANG=lsel.value;try{localStorage.setItem("eucstats_lang",LANG);}catch(e){}_shareLang(LANG);await ensureLang(LANG);applyI18n();renderHeader();animateChips();const p=openPanel;if(p){openPanel=null;HANDLERS[p]();}render();try{window.EUCNotify&&window.EUCNotify.syncLang();}catch(e){}};
     cfg.querySelectorAll("[data-ud],[data-ut],[data-ua]").forEach(b=>b.onclick=()=>{UNIT=unitFor(b.dataset.ud!=null?+b.dataset.ud:U().d,b.dataset.ut!=null?+b.dataset.ut:U().t,b.dataset.ua!=null?+b.dataset.ua:U().a);localStorage.setItem("eucstats_unit",UNIT);shareUnit(UNIT);render();renderHeader();animateChips();const p=openPanel;if(p){openPanel=null;HANDLERS[p]();}});
     const ms=cfg.querySelector("#mapsel");if(ms)ms.onchange=()=>{MAPSTYLE=ms.value;localStorage.setItem("eucstats_style",MAPSTYLE);map.setStyle(STYLES[MAPSTYLE]);};
     const sq=cfg.querySelector("#crewsqchk");

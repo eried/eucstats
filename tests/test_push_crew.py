@@ -103,3 +103,18 @@ def test_tap_url_never_contains_a_store_id(db, sent):
     url = sent[0][1]["url"]
     assert url == "/#crews/mine/rider/" + HANDLE("new")
     assert "new" not in url.rsplit("/", 1)[1] or HANDLE("new") == url.rsplit("/", 1)[1]
+
+
+def test_a_polluted_handle_is_reminted_before_it_reaches_a_tap_url(db, sent):
+    """The join link goes to every member, so it gets the roster's guard: a handle that is not
+    the 16-hex shape is replaced, never published (and never "None")."""
+    from models import publishable_handle
+    c = _crew(db, "open")
+    r = db.get(Rider, "new")
+    r.public_id = "new"            # a store_id where a handle belongs
+    db.commit()
+    crews.join(db, "new", c.clan_id)
+    handle = sent[0][1]["url"].rsplit("/", 1)[1]
+    assert publishable_handle(handle) and handle != "new"
+    db.expire_all()
+    assert db.get(Rider, "new").public_id == handle

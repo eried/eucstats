@@ -10,8 +10,13 @@ from services import crews, pairing, push, settings
 from test_crews_http import _rider, _set_crews, _signed_in
 
 
+# Shaped like a browser's: a 65-byte P-256 point and a 16-byte auth secret.
+PK = "BAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8"
+AU = "AAECAwQFBgcICQoLDA0ODw"
+
+
 def _subbody(ep="https://push.example/dev1", topics=("crew:join", "crew:lost"), lang="en"):
-    return {"subscription": {"endpoint": ep, "keys": {"p256dh": "pk", "auth": "au"}},
+    return {"subscription": {"endpoint": ep, "keys": {"p256dh": PK, "auth": AU}},
             "lang": lang, "topics": list(topics)}
 
 
@@ -163,3 +168,26 @@ def test_admin_switch_saves(client, db, monkeypatch):
     html = admin_crews._page(db)
     assert 'action="/admin/crews/push"' in html and "Send notifications" in html
     assert "name=push_enabled>" in html and "0 device(s)" in html
+
+
+def test_malformed_keys_are_refused_at_subscribe(client, db):
+    _crew(db)
+    _signed_in(client, db, "mem")
+    body = _subbody()
+    body["subscription"]["keys"] = {"p256dh": "abc", "auth": "au"}
+    assert client.post("/api/v1/push/subscribe", json=body).status_code == 422
+
+
+def test_a_subscription_following_nothing_is_not_stored(client, db):
+    r = client.post("/api/v1/push/subscribe", json=_subbody(topics=("crew:join",)))  # signed out
+    assert r.status_code == 200 and r.json()["known"] is False
+    db.expire_all()
+    assert db.query(PushSubscription).count() == 0
+
+
+def test_state_reports_the_devices_language(client, db):
+    _crew(db)
+    _signed_in(client, db, "mem")
+    client.post("/api/v1/push/subscribe", json=_subbody(lang="pl"))
+    j = client.post("/api/v1/push/state", json={"endpoint": "https://push.example/dev1"}).json()
+    assert j["lang"] == "pl"

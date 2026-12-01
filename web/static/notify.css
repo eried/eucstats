@@ -38,3 +38,9 @@
 /* Where a tap lands: the row it is about, lit for a moment. */
 .ntfhi { outline: 2px solid var(--sec, #ff8ad8); outline-offset: 2px; border-radius: 6px;
   transition: outline-color 1s; }
+
+/* Who took the squares a tap is showing, above the map while the outline is up. */
+.ntflost { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 700;
+  max-width: calc(100vw - 32px); padding: 8px 14px; border-radius: 999px; font-size: 13px;
+  background: rgba(8,12,26,.9); color: #fff; border: 1px solid var(--sec, #ff8ad8);
+  box-shadow: 0 8px 24px rgba(0,0,0,.5); pointer-events: none; }
