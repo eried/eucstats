@@ -855,6 +855,15 @@ def heatmap_zooms(db: Session) -> list[float]:
     return HEATMAP_COARSE_ZOOMS + [get_heatmap(db)["cell_size"]]
 
 
+def get_push(db: Session) -> dict:
+    """Web push kill switch. Off until an admin turns it on, including on a fresh database."""
+    return {"enabled": get_meta(db, "push_enabled", "0") == "1"}
+
+
+def set_push(db: Session, enabled) -> None:
+    set_meta(db, "push_enabled", "1" if enabled else "0")
+
+
 def get_meta(db: Session, key: str, default: str | None = None) -> str | None:
     row = db.get(Meta, key)
     return row.value if row else default

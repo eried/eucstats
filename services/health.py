@@ -71,6 +71,13 @@ def heartbeat(db) -> None:
             _append(line)
     except Exception:
         pass
+    try:
+        from services import push
+        line = push.drain_stats()
+        if line:
+            _append(line)
+    except Exception:
+        pass
 
 
 def tail(n: int = 200) -> list[str]:
