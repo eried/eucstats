@@ -1579,19 +1579,34 @@ async function init(){
   map.on("load",async ()=>{
     CELLS=await j("/map/cells?zoom="+HEAT.zoom); addHeat();
     window.EUCMap=map;                     // notify.js outlines the squares an alert is about
-    if(window.EUCCrews&&window.__CREWCFG__&&window.__CREWCFG__.enabled)
-      window.EUCCrews.init(map,{setPanel:setPanel,closePanel:closePanel,t:t,
-        podList:podList,av:av,cc:cc,mph:mph,
-        // Best riders under a crew flies to a rider the same way the boards do -- the ring,
-        // the daily jitter and the closed panel all live in that one function, and a second
-        // copy of it inside the panel would be a second privacy decision to keep in step.
-        flyToRider:flyToRider});   // same podium AND same unit switch as every other board
+    const startCrews=()=>{
+      if(window.EUCCrews&&window.__CREWCFG__&&window.__CREWCFG__.enabled)
+        window.EUCCrews.init(map,{setPanel:setPanel,closePanel:closePanel,t:t,
+          podList:podList,av:av,cc:cc,mph:mph,
+          // Best riders under a crew flies to a rider the same way the boards do -- the ring,
+          // the daily jitter and the closed panel all live in that one function, and a second
+          // copy of it inside the panel would be a second privacy decision to keep in step.
+          flyToRider:flyToRider});   // same podium AND same unit switch as every other board
+      // After the crews panel is registered, so `/#crews` can actually reach it. Also on a
+      // later hash change, because the landing page's link may be followed from an open tab.
+      openFromHash();
+      if(typeof window!=="undefined"&&window.addEventListener)
+        window.addEventListener("hashchange",openFromHash);
+    };
     mapReady=true; doIntro();
-    // After the crews panel is registered, so `/#crews` can actually reach it. Also on a
-    // later hash change, because the landing page's link may be followed from an open tab.
-    openFromHash();
-    if(typeof window!=="undefined"&&window.addEventListener)
-      window.addEventListener("hashchange",openFromHash);
+    // crews.js is deferred and large. After a deploy it downloads fresh while the map comes
+    // from cache, so the map can finish first; checking once and moving on left the Crews
+    // button dead for the whole visit. Deferred scripts have all run by DOMContentLoaded
+    // ("interactive" is not enough: they are still downloading then); `load` is the fallback
+    // for a crews.js that never came, so the hash is still followed.
+    let crewsStarted=false;
+    const tryCrews=()=>{
+      if(crewsStarted||(!window.EUCCrews&&document.readyState!=="complete"))return;
+      crewsStarted=true; startCrews();
+    };
+    tryCrews();
+    document.addEventListener("DOMContentLoaded",tryCrews);
+    addEventListener("load",tryCrews);
   });
 }
 init().catch(()=>{const c=document.getElementById("chips");c.classList.add("show");c.innerHTML='<span class="chip">'+t("empty.apierror")+'</span>';});

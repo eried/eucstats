@@ -357,3 +357,27 @@ def test_a_tap_while_crews_is_already_open_shows_what_arrived_since(browser, wor
         db.commit()
         db.close()
         c.close()
+
+
+def test_crews_still_starts_when_its_script_arrives_after_the_map(browser, world):  # noqa: F811
+    """crews.js is deferred and large; after a deploy it is downloaded fresh while the map
+    comes from cache. The map's load handler then found no EUCCrews, skipped it for good, and
+    the Crews button did nothing for the rest of the visit. Seen on dev."""
+    c = browser.new_context(viewport={"width": 1280, "height": 820})
+    import time as _t
+
+    def slow(route):
+        _t.sleep(3)
+        route.continue_()
+
+    c.route("**/static/crews.js*", slow)
+    pg = c.new_page()
+    try:
+        pg.goto(world["base"] + "/", wait_until="domcontentloaded")
+        pg.wait_for_function("() => window.EUCMap && window.EUCCrews", timeout=30000)
+        pg.wait_for_function("() => { const i = document.querySelector('.intro');"
+                             " return i && !i.hasAttribute('inert'); }", timeout=30000)
+        pg.click(".dock button[data-p=crews]")
+        pg.wait_for_selector("#crewpanel", state="attached", timeout=10000)
+    finally:
+        c.close()
