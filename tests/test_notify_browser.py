@@ -1,0 +1,227 @@
+"""The notifications dialog in a real browser: the gear rows, the My Crew bell, the switches a
+reader may see, turning on, and where a tap lands.
+
+Push itself cannot be delivered to a headless browser, so `pushManager` is stubbed with an
+init script: everything up to the POST to /subscribe is the page's own code.
+"""
+import json
+from datetime import timedelta
+
+import pytest
+
+pytest.importorskip("playwright", reason="needs the playwright package to drive a browser")
+
+import models  # noqa: E402
+from services import crews, pairing, settings  # noqa: E402
+from test_crews_browser import _give_ground, browser, site  # noqa: E402,F401
+
+IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 "
+          "(KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1")
+
+STUB = """
+(() => {
+  const fake = { endpoint: 'https://push.example/ntf-browser',
+    toJSON() { return { endpoint: this.endpoint, keys: { p256dh: 'pk', auth: 'au' } }; },
+    unsubscribe() { has = null; return Promise.resolve(true); } };
+  let has = null;
+  if (window.PushManager) {
+    PushManager.prototype.getSubscription = function () { return Promise.resolve(has); };
+    PushManager.prototype.subscribe = function () { has = fake; return Promise.resolve(fake); };
+  }
+  // Headless Chromium answers "denied" whatever the context grants, so the permission is
+  // stubbed too: "default" until the page asks, "granted" after.
+  if (window.Notification) {
+    let perm = 'default';
+    Object.defineProperty(Notification, 'permission', { get: () => perm });
+    Notification.requestPermission = () => { perm = 'granted'; return Promise.resolve(perm); };
+  }
+})();
+"""
+
+
+def _db():
+    from database import SessionLocal
+    return SessionLocal()
+
+
+@pytest.fixture(scope="module")
+def world(site):  # noqa: F811
+    db = _db()
+    try:
+        settings.set_crews(db, enabled=True, zoom=14, window_days=365, seed=2, cooldown_days=0,
+                           max_members=0, opacity=0.55, creation_open=True)
+        settings.set_push(db, True)
+        for sid in ("ntf-lead", "ntf-mem"):
+            if db.get(models.Rider, sid) is None:
+                db.add(models.Rider(store_id=sid, display_name=sid, platform="google_play",
+                                    flag="NO"))
+                db.commit()
+                db.add(models.Trip(trip_uuid=f"ntf-seed-{sid}", rider_store_id=sid,
+                                   distance_km=5.0, validation_status="validated",
+                                   start_utc=models.utcnow() - timedelta(days=2),
+                                   end_utc=models.utcnow() - timedelta(days=2)))
+                db.commit()
+        if crews.membership(db, "ntf-lead") is None:
+            crews.create(db, "ntf-lead", "Notify Crew", "", join_policy="open")
+        c = crews.membership(db, "ntf-lead")
+        if crews.membership(db, "ntf-mem") is None:
+            crews.join(db, "ntf-mem", c.clan_id)
+        _give_ground(db, "ntf-lead", c.clan_id, lat=60.39, lon=5.32, tag="ntf")
+        mem = db.get(models.Rider, "ntf-mem")
+        yield {"base": site, "clan_id": c.clan_id, "mem_handle": mem.public_id}
+    finally:
+        db.close()
+
+
+def _signed(browser, world, who, **ctx):  # noqa: F811
+    db = _db()
+    try:
+        p = pairing.start(db, purpose="rider")
+        pairing.confirm(db, p["code"], who)
+    finally:
+        db.close()
+    c = browser.new_context(viewport={"width": 390, "height": 844}, **ctx)
+    c.add_init_script(STUB)
+    pg = c.new_page()
+    pg.goto(f"{world['base']}/api/v1/pair/poll?token={p['token']}", wait_until="domcontentloaded")
+    return c, pg
+
+
+def _ready(pg):
+    pg.goto(pg.url.split("/api/")[0] + "/", wait_until="domcontentloaded")
+    pg.wait_for_function("() => { const i = document.querySelector('.intro');"
+                         " return i && !i.hasAttribute('inert'); }", timeout=30000)
+
+
+def _my_crew(pg):
+    pg.click(".dock button[data-p=crews]")
+    pg.wait_for_selector("details.crewmine-wrap > summary", state="attached", timeout=20000)
+
+
+def _topics(pg):
+    pg.wait_for_selector("#sheetbody input[data-topic]", timeout=10000)
+    return pg.eval_on_selector_all("#sheetbody input[data-topic]", "els => els.map(e => e.dataset.topic)")
+
+
+def test_gear_has_home_screen_and_notifications_rows(browser, world):  # noqa: F811
+    c, pg = _signed(browser, world, "ntf-mem", user_agent=IPHONE)
+    try:
+        _ready(pg)
+        # The menu is built by the page's own start-up, which can finish after the dock
+        # stops being inert: wait for it, then open it.
+        pg.wait_for_function("() => document.querySelector('#cfg .crow')", timeout=20000)
+        pg.evaluate("() => document.getElementById('gear').click()")
+        pg.wait_for_selector("#cfg.open #ntfbtn", state="attached", timeout=10000)
+        rows = pg.eval_on_selector_all(
+            "#cfg .crow", "els => els.map(e => [e.firstElementChild.innerText.trim(),"
+            " (e.querySelector('button') || {}).innerText])")
+        assert ["Home screen", "Install as app"] in rows
+        assert ["Notifications", "Manage"] in rows
+    finally:
+        c.close()
+
+
+def test_bell_in_my_crew_opens_the_dialog_with_crew_switches(browser, world):  # noqa: F811
+    c, pg = _signed(browser, world, "ntf-lead")
+    try:
+        _ready(pg)
+        _my_crew(pg)
+        pg.click("details.crewmine-wrap > summary .ntfbell")
+        assert pg.inner_text("#sheettitle").lower() == "notifications"
+        assert _topics(pg) == ["crew:join", "crew:request", "crew:lost"] or \
+            sorted(_topics(pg)) == ["crew:join", "crew:lost", "crew:request"]
+        # the bell must not fold the card it sits on
+        assert pg.evaluate("() => document.querySelector('details.crewmine-wrap').open") is not None
+    finally:
+        c.close()
+
+
+def test_member_does_not_see_request_switch(browser, world):  # noqa: F811
+    c, pg = _signed(browser, world, "ntf-mem")
+    try:
+        _ready(pg)
+        _my_crew(pg)
+        pg.click("details.crewmine-wrap > summary .ntfbell")
+        assert sorted(_topics(pg)) == ["crew:join", "crew:lost"]
+    finally:
+        c.close()
+
+
+def test_turn_on_subscribes_this_device(browser, world):  # noqa: F811
+    c, pg = _signed(browser, world, "ntf-mem")
+    try:
+        _ready(pg)
+        _my_crew(pg)
+        pg.click("details.crewmine-wrap > summary .ntfbell")
+        _topics(pg)
+        pg.click("#sheetbody [data-act=on]")
+        pg.wait_for_selector("#sheetbody [data-act=off]", timeout=10000)
+        db = _db()
+        try:
+            row = db.get(models.PushSubscription, "https://push.example/ntf-browser")
+            assert row is not None and row.store_id == "ntf-mem"
+            got = sorted(t.topic for t in db.query(models.PushTopic).filter_by(endpoint=row.endpoint))
+            assert got == ["crew:join", "crew:lost"]
+        finally:
+            db.close()
+        pg.click("#sheetbody [data-act=off]")
+        pg.wait_for_selector("#sheetbody [data-act=on]", timeout=10000)
+        db = _db()
+        try:
+            assert db.get(models.PushSubscription, "https://push.example/ntf-browser") is None
+        finally:
+            db.close()
+    finally:
+        c.close()
+
+
+def test_rows_and_bell_hidden_when_switched_off(browser, world):  # noqa: F811
+    db = _db()
+    settings.set_push(db, False)
+    db.close()
+    c, pg = _signed(browser, world, "ntf-lead", user_agent=IPHONE)
+    try:
+        _ready(pg)
+        _my_crew(pg)
+        assert pg.query_selector("details.crewmine-wrap > summary .ntfbell") is None
+        pg.wait_for_function("() => document.querySelector('#cfg .crow')", timeout=20000)
+        pg.evaluate("() => document.getElementById('gear').click()")
+        pg.wait_for_selector("#cfg.open #instbtn", state="attached", timeout=10000)
+        text = pg.inner_text("#cfg")
+        assert "Notifications" not in text and "Install as app" in text
+    finally:
+        c.close()
+        db = _db()
+        settings.set_push(db, True)
+        db.close()
+
+
+def test_lost_tap_outlines_the_tiles(browser, world):  # noqa: F811
+    tiles = [f"14/{8437 + i}/{4766}" for i in range(5)]
+    db = _db()
+    try:
+        settings.set_meta(db, "push_alert:brwlost1",
+                          json.dumps({"crew": "Rival", "slug": "x", "tiles": tiles}))
+    finally:
+        db.close()
+    c, pg = _signed(browser, world, "ntf-mem")
+    try:
+        _ready(pg)
+        pg.goto(f"{world['base']}/#crews/lost/brwlost1", wait_until="domcontentloaded")
+        pg.wait_for_function("() => window.__ntfLost && window.__ntfLost.n === 5", timeout=20000)
+        n = pg.evaluate("() => window.EUCMap.getSource('ntf-lost')._data.features.length")
+        assert n == 5
+    finally:
+        c.close()
+
+
+def test_rider_tap_highlights_the_row(browser, world):  # noqa: F811
+    c, pg = _signed(browser, world, "ntf-lead")
+    try:
+        _ready(pg)
+        pg.goto(f"{world['base']}/#crews/mine/rider/{world['mem_handle']}",
+                wait_until="domcontentloaded")
+        pg.wait_for_selector(f'[data-handle="{world["mem_handle"]}"].ntfhi', state="attached",
+                             timeout=20000)
+    finally:
+        c.close()

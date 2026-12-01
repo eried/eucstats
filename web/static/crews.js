@@ -5127,7 +5127,8 @@
               : "";
             var flag = (H.cc && x.flag) ? H.cc(x.flag) : "";
             var isMe = !!(ME && ME.handle && x.store_id && x.store_id === ME.handle);
-            return '<div class="crewpendr' + (isMe ? " crewrowmine" : "") + '"><span>'
+            return '<div class="crewpendr' + (isMe ? " crewrowmine" : "") + '"'
+              + ' data-handle="' + esc(x.store_id || "") + '"><span>'
               + flag + esc(x.name) + mark
               + (isMe ? ' <b class="crewyou">' + esc(t("crew.you")) + "</b>" : "")
               + "</span></div>";
@@ -5189,6 +5190,7 @@
             // `hidden` and `crewrest`, the same two the join list folds with: one pattern
             // for the two folding lists in this card rather than two.
             return '<div class="crewpendr' + (ri >= ROSTER_SHOWN ? ' crewrest" hidden' : '"')
+              + ' data-handle="' + esc(x.store_id || "") + '"'
               + '><span>' + flag + esc(x.name) + mark + "</span>" + btn
               + "</div>";
           }).join("")
@@ -7072,6 +7074,13 @@
           // and the duplicated badge made the card look like it was telling you twice.
           // The waiting count stays where it does its work -- on the KNOCKING heading, which
           // is a block with names and Let in / No under it, and on the dock icon.
+          // The bell opens the notifications dialog on the crew's own alerts. Only while the
+          // admin has push on. Its click is handled in notify.js, which also stops the
+          // <summary> from folding the card under it.
+          + (window.__PUSH__ && window.EUCNotify && me.status !== "pending"
+             ? '<button type="button" class="ntfbell" aria-label="' + esc(t("push.bell"))
+               + '" title="' + esc(t("push.bell")) + '">' + window.EUCNotify.bell + "</button>"
+             : "")
           + "</summary>"
           + myCrewHTML(me) + "</details>"
           // The one state that can last for days was the only one with nothing to move on to.

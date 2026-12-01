@@ -33,6 +33,7 @@ __HIDECFG__
 <meta name="apple-mobile-web-app-title" content="EUC Stats"/>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"/>
 <link rel="stylesheet" href="/static/crews.css?v=__ASSETV__"/>
+<link rel="stylesheet" href="/static/notify.css?v=__ASSETV__"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Orbitron:wght@600;700;800&display=swap" rel="stylesheet"/>
 <style>
@@ -303,6 +304,7 @@ td.sub{color:var(--mut)}
 @media(hover:none) and (pointer:coarse){#gear{display:none}}
 .cfgpop{position:fixed;left:14px;bottom:60px;z-index:900;display:none;flex-direction:column;gap:12px;min-width:264px;max-width:calc(100vw - 28px);background:linear-gradient(158deg,rgba(26,40,78,.86),rgba(8,12,26,.87));backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:12px;box-shadow:0 24px 70px rgba(0,0,0,.6);padding:14px}
 .cfgpop.open{display:flex}
+.csep{height:1px;background:var(--line);margin:2px 0}
 /* The site's modal. Nothing here was reusable: `.cfgpop` is an anchored popover and the
    crews confirms are inline by design, so neither takes the page away from you. */
 .scrim{position:fixed;inset:0;z-index:2600;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(4,7,16,.72);backdrop-filter:blur(3px)}
@@ -1346,7 +1348,7 @@ function setupCfg(){
       `<div class="crow"><span>${t("cfg.intro")}</span><span class="introctl">`+
         `<label class="cck${adminOff?' dis':''}" title="${adminOff?t('cfg.intro_off'):t('cfg.intro_play')}"><input type="checkbox" id="introchk"${on?' checked':''}${adminOff?' disabled':''}> ${t("cfg.enabled")}</label>`+
         `<button id="introbtn" class="cbtn"${on?'':' disabled'}>${t("cfg.replay")}</button>`+
-      `</span></div>`;
+      `</span></div>`+appRows();
     const lsel=cfg.querySelector("#langsel");
     if(lsel)lsel.onchange=async()=>{LANG=lsel.value;try{localStorage.setItem("eucstats_lang",LANG);}catch(e){}_shareLang(LANG);await ensureLang(LANG);applyI18n();renderHeader();animateChips();const p=openPanel;if(p){openPanel=null;HANDLERS[p]();}render();};
     cfg.querySelectorAll("[data-ud],[data-ut],[data-ua]").forEach(b=>b.onclick=()=>{UNIT=unitFor(b.dataset.ud!=null?+b.dataset.ud:U().d,b.dataset.ut!=null?+b.dataset.ut:U().t,b.dataset.ua!=null?+b.dataset.ua:U().a);localStorage.setItem("eucstats_unit",UNIT);shareUnit(UNIT);render();renderHeader();animateChips();const p=openPanel;if(p){openPanel=null;HANDLERS[p]();}});
@@ -1356,6 +1358,18 @@ function setupCfg(){
     const chk=cfg.querySelector("#introchk"),ib=cfg.querySelector("#introbtn");
     if(chk) chk.onchange=()=>{ if(chk.checked){localStorage.removeItem("eucstats_intro_off");}else{localStorage.setItem("eucstats_intro_off","1");} if(ib)ib.disabled=!chk.checked; };
     if(ib) ib.onclick=()=>{ if(ib.disabled)return; try{localStorage.removeItem("eucstats_intro_seen");}catch(e){} ib.disabled=true; location.reload(); };
+    const inst=cfg.querySelector("#instbtn"),ntf=cfg.querySelector("#ntfbtn");
+    if(inst) inst.onclick=e=>{e.stopPropagation();cfg.classList.remove("open");window.EUCNotify.install();};
+    if(ntf) ntf.onclick=e=>{e.stopPropagation();cfg.classList.remove("open");window.EUCNotify.open();};
+  }
+  // "Home screen" only where installing is possible and has not happened (notify.js knows),
+  // "Notifications" only while the admin has push switched on. Neither says on or off: the
+  // dialog works the real state out when it opens.
+  function appRows(){
+    const N=window.EUCNotify;
+    const home=N&&N.canInstall()?`<div class="crow"><span>${t("cfg.home")}</span><button id="instbtn" class="cbtn">${t("cfg.install")}</button></div>`:"";
+    const bell=N&&window.__PUSH__?`<div class="crow"><span>${t("cfg.notif")}</span><button id="ntfbtn" class="cbtn">${t("cfg.manage")}</button></div>`:"";
+    return home||bell?`<div class="csep"></div>`+home+bell:"";
   }
   render();
   // One toggle, two buttons: the floating gear on a pointer that can reach it, and the
@@ -1561,6 +1575,7 @@ async function init(){
   setupCfg();
   map.on("load",async ()=>{
     CELLS=await j("/map/cells?zoom="+HEAT.zoom); addHeat();
+    window.EUCMap=map;                     // notify.js outlines the squares an alert is about
     if(window.EUCCrews&&window.__CREWCFG__&&window.__CREWCFG__.enabled)
       window.EUCCrews.init(map,{setPanel:setPanel,closePanel:closePanel,t:t,
         podList:podList,av:av,cc:cc,mph:mph,
@@ -1579,6 +1594,7 @@ async function init(){
 init().catch(()=>{const c=document.getElementById("chips");c.classList.add("show");c.innerHTML='<span class="chip">'+t("empty.apierror")+'</span>';});
 </script>
 <script src="/static/crews.js?v=__ASSETV__" defer></script>
+<script src="/static/notify.js?v=__ASSETV__" defer></script>
 </body></html>"""
 
 
@@ -1636,6 +1652,7 @@ def _hide_cfg(db, admin=False, accept_language=""):
             + ';window.__GATED__=' + json.dumps(gated)
             + ';window.__ADMIN__=' + ('true' if admin else 'false')
             + ';window.__CFG__=' + json.dumps(settings.get_behaviour(db))
+            + ';window.__PUSH__=' + json.dumps(settings.get_push(db)["enabled"])
             + ';window.__HEAT__=' + json.dumps(heat)
             + ';window.__CREWCFG__=' + json.dumps(_crew_cfg(db))
             + ';window.__I18N__=' + json.dumps(i18n_small, ensure_ascii=False)
