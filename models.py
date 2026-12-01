@@ -357,3 +357,30 @@ class WebSession(Base):
     scope = Column(String, default="crew")      # crew|admin
     created_at = Column(DateTime, default=utcnow)
     last_used = Column(DateTime, default=utcnow)
+
+
+class PushSubscription(Base):
+    """One browser or installed app that has turned notifications on.
+
+    The endpoint is the push service's address for this device, and with p256dh and auth it
+    is everything needed to send it a message. `session_id`/`store_id` are set only while the
+    device is signed in with the crew pass: crew topics need to know whose crew it is, public
+    topics do not. Lives in the dataset DB because it belongs to that dataset's riders.
+    """
+    __tablename__ = "push_subscriptions"
+    endpoint = Column(String, primary_key=True)
+    p256dh = Column(String, nullable=False)
+    auth = Column(String, nullable=False)
+    lang = Column(String, default="en")
+    session_id = Column(String, index=True)
+    store_id = Column(String, index=True)
+    created_at = Column(DateTime, default=utcnow)
+    last_ok_at = Column(DateTime)
+    fail_count = Column(Integer, default=0)
+
+
+class PushTopic(Base):
+    """A topic one device follows, such as `crew:join`. See `services/push.py` REGISTRY."""
+    __tablename__ = "push_topics"
+    endpoint = Column(String, ForeignKey("push_subscriptions.endpoint"), primary_key=True)
+    topic = Column(String, primary_key=True)

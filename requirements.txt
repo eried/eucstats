@@ -11,6 +11,9 @@ qrcode[pil]
 itsdangerous
 httpx
 tzdata
+# web push: payload encryption (RFC 8291) and VAPID signing (RFC 8292); sent with httpx
+http_ece==1.2.1
+py-vapid==1.9.6
 
 # dev / test
 pytest
