@@ -321,3 +321,39 @@ def test_a_subscription_made_with_another_key_is_replaced(browser, world):  # no
             db.close()
     finally:
         c.close()
+
+
+def test_a_tap_while_crews_is_already_open_shows_what_arrived_since(browser, world):  # noqa: F811
+    """The usual case on a desktop: the window a tap brings forward already shows Crews,
+    drawn before the request came in. The tap must redraw it, or there is nothing to light."""
+    c, pg = _signed(browser, world, "ntf-lead")
+    db = _db()
+    try:
+        _ready(pg)
+        _my_crew(pg)
+        pg.wait_for_timeout(500)
+        assert pg.query_selector(".crewpend.crewknock") is None
+        clan = db.get(models.Clan, world["clan_id"])
+        clan.join_policy = "approval"
+        if db.get(models.Rider, "ntf-knock") is None:
+            db.add(models.Rider(store_id="ntf-knock", display_name="ntf-knock",
+                                platform="google_play", flag="NO"))
+            db.commit()
+            db.add(models.Trip(trip_uuid="ntf-seed-knock", rider_store_id="ntf-knock",
+                               distance_km=5.0, validation_status="validated",
+                               start_utc=models.utcnow() - timedelta(days=2),
+                               end_utc=models.utcnow() - timedelta(days=2)))
+        db.commit()
+        crews.join(db, "ntf-knock", world["clan_id"])
+        pg.evaluate("() => window.EUCNotify.routeTap('/#crews/mine/requests')")
+        pg.wait_for_selector(".crewpend.crewknock.ntfhi", state="attached", timeout=15000)
+    finally:
+        try:
+            crews.decide(db, "ntf-lead", world["clan_id"], "ntf-knock", False)
+        except Exception:
+            pass
+        clan = db.get(models.Clan, world["clan_id"])
+        clan.join_policy = "open"
+        db.commit()
+        db.close()
+        c.close()

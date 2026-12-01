@@ -309,7 +309,11 @@
   function openCrews() {
     var b = document.querySelector('.dock button[data-p="crews"]');
     var panel = document.getElementById("panel");
-    if (b && !(panel && panel.classList.contains("open") && panel.dataset.sec === "crews")) b.click();
+    var already = panel && panel.classList.contains("open") && panel.dataset.sec === "crews";
+    if (b && !already) b.click();
+    // Already open means drawn before whatever the alert is about arrived (a new request, a
+    // new rider): redraw it, the way its own refresh button does, or there is nothing to find.
+    if (already) { var r = document.getElementById("prefresh"); if (r) r.click(); }
     return waitFor("details.crewmine-wrap", 8000).then(function (w) {
       if (w && !w.open) w.open = true;
       return w;
