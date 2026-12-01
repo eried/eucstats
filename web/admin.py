@@ -2695,7 +2695,9 @@ def _health_card() -> str:
       <h2>Activity &amp; health log</h2>
       <p class=hint>Live feed from <code>data/health.log</code>: one <code>ingest</code> line per upload
       (outcome · rider · trip · distance · size · time · any flag reasons) plus a periodic
-      <code>health</code> snapshot (riders / trips / km / mem% / disk% / load). Flat file, bounded,
+      <code>health</code> snapshot (riders / trips / km / mem% / disk% / load), and an <code>http</code>
+      line with the requests since the last one: 4xx and 5xx per route, slow requests, and scanners
+      probing for files that don't exist. Flat file, bounded,
       survives dataset switches. Newest first; last 300 lines.</p>
       <pre class=j style="max-height:420px">{body}</pre>
     </div>"""

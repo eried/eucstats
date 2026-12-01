@@ -64,6 +64,13 @@ def heartbeat(db) -> None:
                 f"load={load if load is not None else '?'}")
     except Exception:
         pass
+    try:
+        from services import httpstats
+        line = httpstats.drain()
+        if line:
+            _append(line)
+    except Exception:
+        pass
 
 
 def tail(n: int = 200) -> list[str]:

@@ -210,6 +210,8 @@ class SelectiveGZip(GZipMiddleware):
 
 app.add_middleware(SelectiveGZip, minimum_size=1024)
 app.add_middleware(SessionMiddleware, secret_key=_get_session_secret())
+from services.httpstats import HttpStatsMiddleware  # noqa: E402
+app.add_middleware(HttpStatsMiddleware)   # outermost: counts 4xx/5xx and slow requests per route
 class _CachedStatic(StaticFiles):
     """Static files with a cache lifetime.
 

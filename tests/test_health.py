@@ -53,3 +53,34 @@ def test_heartbeat_runs(db, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     health.heartbeat(db)                        # must never raise
     assert any("health" in l and "riders=" in l for l in health.tail(5))
+
+
+# --- request counts in the hourly heartbeat ---
+
+def test_http_counts_go_by_route_template_and_scanners_are_one_number():
+    from fastapi.testclient import TestClient
+    from main import app
+    from services import httpstats
+    httpstats.drain()
+    with TestClient(app) as c:
+        c.get("/api/v1/trips/00000000-0000-0000-0000-000000000000")   # a real route, 404
+        c.get("/.env")                                                  # a scanner
+        c.get("/.git/config")
+        c.get("/health")
+    line = httpstats.drain()
+    assert line.startswith("http  req=")
+    assert "scanners=2" in line
+    assert "404 /api/v1/trips/{trip_uuid} x1" in line
+    assert "00000000" not in line, "a raw id must never reach the log"
+    assert httpstats.drain() is None, "drained counts start over"
+
+
+def test_slow_requests_are_named_with_their_slowest_time():
+    from services import httpstats
+    httpstats.drain()
+    httpstats.record("/api/v1/territory", 200, 1500)
+    httpstats.record("/api/v1/territory", 200, 2500)
+    httpstats.record("/", 200, 20)
+    line = httpstats.drain()
+    assert "slow=2" in line and "slow /api/v1/territory x2 max=2500ms" in line
+    assert "4xx=0 5xx=0" in line
