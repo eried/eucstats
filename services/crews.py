@@ -14,7 +14,7 @@ import unicodedata
 import uuid
 from datetime import timedelta
 
-from models import Clan, ClanMember, ClanCell, Trip, utcnow
+from models import Clan, ClanMember, ClanCell, Rider, Trip, utcnow
 
 # 48 colours chosen to stay apart from each other on a map and to survive the common forms of
 # colour blindness — no red/green pair carries meaning on its own, which is why every crew also
@@ -585,7 +585,26 @@ def join(db, store_id: str, clan_id: str, invite_code: str | None = None) -> Cla
     m.joined_at = utcnow()     # seniority counts the membership you are in
     m.last_seen = utcnow()
     db.commit()
+    if status == "active":
+        _notify(db, "crew:join", clan, store_id)
+    else:
+        _notify(db, "crew:request", clan, store_id)
     return m
+
+
+def _notify(db, topic: str, clan, store_id: str) -> None:
+    """Tell the crew. Best-effort: the join has already happened whatever this does."""
+    try:
+        from services import push
+        rider = db.get(Rider, store_id)
+        push.publish(db, topic, {"clan_id": clan.clan_id, "slug": clan.slug, "crew": clan.name,
+                                 "store_id": store_id,
+                                 "name": rider.display_name if rider else "?",
+                                 "handle": rider.public_id if rider else "",
+                                 "n": _active_members(db, clan.clan_id)})
+    except Exception:
+        import logging
+        logging.getLogger("eucstats").exception("crew alert failed")
 
 
 def leave(db, store_id: str) -> None:
@@ -686,6 +705,8 @@ def decide(db, actor: str, clan_id: str, store_id: str, accept: bool) -> None:
         m.status = "declined"
         m.left_at = utcnow()
     db.commit()
+    if accept:
+        _notify(db, "crew:join", db.get(Clan, clan_id), store_id)
 
 
 def last_fold(db, store_id: str) -> dict | None:
