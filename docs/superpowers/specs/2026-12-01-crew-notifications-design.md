@@ -1,6 +1,6 @@
 # Crew notifications and Home screen install
 
-Date: 2026-12-01. Status: design, waiting for Erwin's approval.
+Date: 2026-12-01. Status: approved by Erwin, 2026-12-01.
 
 ## Why
 
@@ -35,9 +35,9 @@ the right place.
 
 ## Non-goals
 
-- Alerts about anything other than these three crew events: rides, records, leaderboards,
-  the rider's own request being answered. The design should make another kind easy to add,
-  but none are built now.
+- Building alerts other than these three crew events (leaderboards, records, rides, the
+  rider's own request being answered). The topic model below makes any of them a small
+  addition later, but none are built now.
 - Email, Telegram or in-app (EUC Planet) delivery.
 - Offline use of the site. The service worker only handles push and the install requirement;
   it does not cache pages.
@@ -159,20 +159,48 @@ These were settled in conversation, and a throwaway mock confirmed them
   most (and "and others" if more than one crew took squares). Redraws run at least hourly, so
   the total arrives within about an hour of the window opening. Squares that go cold, with no
   new holder, are not "taken" and never alert, which matches the existing `flips` count.
-- **Where things are stored:**
-  - a new table `push_subscriptions` in the dataset DB, with one row per device:
+- **Where things are stored: a topic model (Erwin, 2026-12-01).** Notifications are not
+  hard-wired to the three crew alerts. Any kind of alert can be added later without changing
+  the storage. These are the pieces:
+  - `push_subscriptions` in the dataset DB, with one row per device:
     - endpoint (primary key), p256dh, auth;
-    - store_id;
     - language;
-    - three switch flags;
-    - created_at, last_ok_at, fail_count;
-  - VAPID keys in `data/vapid.json`;
-  - the per-crew squares-lost throttle state (last sent, pending counts, pending tiles) in
+    - `session_id` and `store_id`, both nullable. They are only set when the device was
+      signed in with the crew pass;
+    - created_at, last_ok_at, fail_count.
+  - `push_topics`, with one row per (endpoint, topic) the device follows. A topic is a string:
+    - `crew:join`, `crew:request`, `crew:lost` now. They are relative to the rider's crew and
+      worked out when sending.
+    - Later topics might be `board:<metric>` (a new #1 on a leaderboard), `record:<kind>` and
+      so on.
+  - A **topic registry** in code. Each topic has:
+    - its id;
+    - an i18n label for the dialog;
+    - whether it needs the crew pass;
+    - optionally a role it needs (`crew:request` needs leader or officer);
+    - the section it belongs to (crew, boards, ...);
+    - a function that says who receives a given event.
+
+    The dialog lists switches from the registry, so a new topic needs no new dialog code.
+  - Senders call one entry point, for example `push.publish(topic, event)`. The registry turns
+    that into recipients, renders the text in each device's language, and puts it on the queue.
+  - A **section bell** opens the same dialog with that section's topics shown first. The
+    My Crew bell is the first one; boards and others can add their own later.
+  - Signing out removes the session link and every topic that needs the crew pass. Public
+    topics stay, and a device with no topics left is deleted.
+  - VAPID keys in `data/vapid.json`.
+  - The per-crew squares-lost throttle state (last sent, pending counts, pending tiles) in
     `app_meta` via `settings.get_meta` / `set_meta`, the same way
-    `telegram.check_crew_events` keeps its snapshot.
+    `telegram.check_crew_events` keeps its snapshot. Throttling is per topic, so other topics
+    can set their own quiet period.
 
   A dataset switch therefore takes the subscriptions with it, which is right, because they
   belong to that dataset's riders.
+
+  **Only the three crew topics are built now.** Public topics such as leaderboard alerts are a
+  follow-up with their own short design: which boards, which events, and how noisy. The model
+  supports them on day one: subscribing without the crew pass, and the dialog showing public
+  switches to anyone.
 - **Who receives** is decided when sending, not when subscribing. If a rider leaves a crew,
   the subscription stays, but they stop getting that crew's alerts. If they join another crew,
   that crew's alerts start without any action.
@@ -183,14 +211,14 @@ These were settled in conversation, and a throwaway mock confirmed them
     deleted.
 - **Sending happens on a background thread** fed by a small in-process queue, so `join`,
   `decide` and the redraw only enqueue work. Losing queued alerts on a restart is acceptable.
-- **Kill switch:** one admin toggle under the existing Crews admin, "Send crew notifications".
-  It defaults to **off on prod** until tested on dev. When it is off, the Notifications row
-  and the bell are hidden, and nothing is sent.
-- **A subscription belongs to the Crews session, not just the rider.** The row stores
-  `session_id` as well as `store_id`. When that session ends in any way (sign-out, the
-  90-day idle expiry, or an admin's `pairing.revoke_all`), the device's subscription is
-  deleted with it. If the dialog finds this device still subscribed but signed out (for
-  example from before this rule), it offers **Turn off** as well as Sign in.
+- **Kill switch:** one admin toggle, "Send notifications". It defaults to **off on prod**
+  until tested on dev. When it is off, the Notifications row and every section bell are
+  hidden, and nothing is sent.
+- **Crew topics belong to the crew-pass session.** When that session ends in any way
+  (sign-out, the 90-day idle expiry, or an admin's `pairing.revoke_all`), the device loses its
+  crew topics, and is deleted if nothing else is left. If the dialog finds this device still
+  following crew topics while signed out (for example from before this rule), it offers
+  **Turn off** as well as Sign in.
 - **Dev never pushes to prod riders.** `ops_pull_prod.py` on the droplet copies only the
   database, so dev keeps its own VAPID key and pushes to prod's endpoints would just be
   refused. Even so, after a pull dev empties `push_subscriptions`. This is one line in that
