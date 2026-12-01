@@ -187,6 +187,7 @@ from starlette.middleware.gzip import GZipMiddleware  # noqa: E402
 from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 from web.api import router as api_router  # noqa: E402
 from web.crews_api import router as crews_router, pair_router  # noqa: E402
+from web.push_api import router as push_router  # noqa: E402
 from web.admin import admin_router, _get_session_secret  # noqa: E402
 from web.admin_crews import crews_admin_router  # noqa: E402
 from web.public import public_router  # noqa: E402
@@ -237,6 +238,7 @@ app.mount("/static", _CachedStatic(directory=str(config.BASE_DIR / "web" / "stat
           name="static")
 app.include_router(api_router)
 app.include_router(crews_router)
+app.include_router(push_router)
 app.include_router(pair_router)
 app.include_router(crews_admin_router)   # before admin_router: more specific prefix
 app.include_router(admin_router)

@@ -598,6 +598,15 @@ EN: dict[str, str] = {
     "crew.riders.few": "{n} riders",
     "crew.riders": "{n} riders",
     "crew.rider1": "{n} rider",
+    # Push notifications. The title of a crew alert is the crew's name; `{r}` and `{t}` arrive
+    # already counted ("10 riders", "4 squares") with the same plural rule as the page.
+    "push.crew.join.body": "{name} joined the crew. You are {r} now.",
+    "push.crew.request.body": "{name} asks to join. Tap to let them in.",
+    "push.crew.lost.body": "{crew} took {t} of your squares.",
+    "push.crew.lost.body.others": "{crew} and others took {t} of your squares.",
+    "push.topic.crew_join": "Someone joins my crew",
+    "push.topic.crew_request": "Someone asks to join",
+    "push.topic.crew_lost": "Our squares are taken",
     "crew.policy.open": "anyone can join",
     "crew.policy.approval": "leader says yes",
     "crew.policy.invite": "invite code",

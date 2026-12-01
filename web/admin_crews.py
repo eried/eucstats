@@ -71,6 +71,9 @@ def _page(db: Session, msg: str = "", err: str = "") -> str:
 
     on = " checked" if cfg["enabled"] else ""
     open_on = " checked" if cfg["creation_open"] else ""
+    from models import PushSubscription
+    push_on = " checked" if settings.get_push(db)["enabled"] else ""
+    push_subs = db.query(PushSubscription).count()
     head = f"""
     <div class=card>
       <h1>Crews &amp; Territory</h1>
@@ -109,6 +112,16 @@ def _page(db: Session, msg: str = "", err: str = "") -> str:
               The two answer different questions and fight at full strength, but a ghost of
               where people actually ride is useful context behind who holds what.
               0 switches it off.</td></tr>
+        </table>
+        <button>Save</button>
+      </form>
+      <h3>Notifications</h3>
+      <form method=post action="/admin/crews/push">
+        <table class=form>
+          <tr><td><label><input type=checkbox name=push_enabled{push_on}> <b>Send notifications</b></label></td>
+              <td class=mut>Off: nothing is sent, and the Notifications row and the crew bell are
+              hidden. Installing the site as an app works either way. {push_subs} device(s)
+              subscribed in this dataset.</td></tr>
         </table>
         <button>Save</button>
       </form>
@@ -244,6 +257,15 @@ def save_settings(request: Request, db: Session = Depends(get_db),
        (after["zoom"], after["window_days"], after["seed"]):
         note += " The grid changed. rebuild territory for it to show on the map."
     return _redir(note)
+
+
+@crews_admin_router.post("/push")
+def save_push(request: Request, db: Session = Depends(get_db), push_enabled: str = Form(None)):
+    g = _guard(request)
+    if g:
+        return g
+    settings.set_push(db, bool(push_enabled))
+    return _redir("Notifications " + ("on." if push_enabled else "off."))
 
 
 @crews_admin_router.post("/rebuild")

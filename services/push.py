@@ -291,3 +291,7 @@ def drain_stats() -> str | None:
     except Exception:
         pass
     return f"push  sent={s['sent']} failed={s['failed']} removed={s['removed']} subs={subs}"
+
+
+# The topics themselves live beside the features they belong to; importing registers them.
+from services import push_crew  # noqa: E402,F401

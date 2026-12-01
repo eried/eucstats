@@ -173,6 +173,15 @@ def poll(db, token: str) -> dict:
             "reused": existing is not None}
 
 
+def _push_drop(db, sid) -> None:
+    """A crew-pass session ended: the devices it signed in lose their crew alerts."""
+    try:
+        from services import push
+        push.drop_session(db, sid)
+    except Exception:
+        pass
+
+
 def session(db, sid: str | None, scope: str = "crew") -> WebSession | None:
     """Resolve a session cookie, sliding its expiry forward. None if it is not usable.
 
@@ -188,11 +197,13 @@ def session(db, sid: str | None, scope: str = "crew") -> WebSession | None:
     if (utcnow() - (ws.last_used or ws.created_at)) > SESSION_TTL:
         db.delete(ws)
         db.commit()
+        _push_drop(db, sid)
         return None
     rider = db.get(Rider, ws.store_id)
     if rider is None or rider.deleted_at is not None:
         db.delete(ws)                    # the account went away; so does the session
         db.commit()
+        _push_drop(db, sid)
         return None
     # Written at most hourly rather than on every call. This feeds a 90-day expiry, so a
     # timestamp good to the hour is good enough, and the alternative was a write plus a commit
@@ -209,6 +220,7 @@ def revoke(db, sid: str) -> None:
     if ws is not None:
         db.delete(ws)
         db.commit()
+    _push_drop(db, sid)
 
 
 def revoke_all(db, store_id: str) -> int:
@@ -221,10 +233,14 @@ def revoke_all(db, store_id: str) -> int:
     path for a password-less identity is a self-service account-takeover path.
     """
     n = 0
+    gone = []
     for ws in db.query(WebSession).filter(WebSession.store_id == store_id).all():
+        gone.append(ws.session_id)
         db.delete(ws)
         n += 1
     db.commit()
+    for sid in gone:
+        _push_drop(db, sid)
     return n
 
 
@@ -236,10 +252,14 @@ def sweep(db) -> int:
         db.delete(pt)
         n += 1
     scutoff = utcnow() - SESSION_TTL
+    gone = []
     for ws in db.query(WebSession).filter(WebSession.last_used < scutoff).all():
+        gone.append(ws.session_id)
         db.delete(ws)
         n += 1
     db.commit()
+    for sid in gone:
+        _push_drop(db, sid)
     return n
 
 
