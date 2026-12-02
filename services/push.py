@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import queue
+import secrets
 import threading
 import time
 from dataclasses import dataclass
@@ -132,10 +133,13 @@ def publish(db, topic_id: str, event: dict) -> int:
             return 0
         q = q.filter(PushSubscription.store_id.in_(who))
     url = t.url(event)
+    # A phone replaces a shown notification that has the same tag. One tag per event keeps
+    # the copies on a rider's devices as one alert, while two events stay two alerts.
+    tag = f"{topic_id}:{secrets.token_hex(4)}"
     n = 0
     for sub in q.all():
         title, body = t.render(event, sub.lang or "en")
-        payload = json.dumps({"title": title, "body": body, "url": url, "tag": topic_id},
+        payload = json.dumps({"title": title, "body": body, "url": url, "tag": tag},
                              ensure_ascii=False)
         _enqueue({"endpoint": sub.endpoint, "p256dh": sub.p256dh, "auth": sub.auth}, payload)
         n += 1

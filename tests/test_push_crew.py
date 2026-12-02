@@ -57,7 +57,7 @@ def test_open_join_tells_the_others_not_the_joiner(db, sent):
     p = sent[0][1]
     assert p["title"] == "Night Owls"
     assert p["body"] == "New joined the crew. You are 4 riders now."
-    assert p["tag"] == "crew:join"
+    assert p["tag"].startswith("crew:join")
 
 
 def test_request_goes_to_leader_and_officers_only(db, sent):
@@ -75,7 +75,7 @@ def test_letting_someone_in_tells_the_members(db, sent):
     crews.decide(db, "lead", c.clan_id, "new", True)
     # the leader who let them in already knows: only the others are told
     assert _to(sent) == ["mem", "off"]
-    assert all(p["tag"] == "crew:join" for _, p in sent)
+    assert all(p["tag"].startswith("crew:join") for _, p in sent)
 
 
 def test_an_officer_letting_someone_in_is_not_told_but_the_leader_is(db, sent):
@@ -127,3 +127,16 @@ def test_a_polluted_handle_is_reminted_before_it_reaches_a_tap_url(db, sent):
     assert publishable_handle(handle) and handle != "new"
     db.expire_all()
     assert db.get(Rider, "new").public_id == handle
+
+
+def test_a_second_join_does_not_replace_the_first_on_the_phone(db, sent):
+    # a phone replaces a notification that has the same tag; two riders joining are two alerts
+    c = _crew(db, "open")
+    crews.join(db, "new", c.clan_id)
+    first = {p["tag"] for _, p in sent}
+    sent.clear()
+    _rider(db, "new2", "New Two")
+    crews.join(db, "new2", c.clan_id)
+    second = {p["tag"] for _, p in sent}
+    assert len(first) == 1 and len(second) == 1  # one event, one tag on every device
+    assert first != second

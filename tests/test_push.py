@@ -77,7 +77,7 @@ def test_text_is_in_the_devices_language(db, sent, fake_topic):
     assert bodies["https://p/de"]["body"] == "Kari grüßt"
     assert bodies["https://p/de"]["title"] == "Hello"           # missing key: English
     assert bodies["https://p/fr"]["body"] == "Kari says hi"     # unknown locale: English
-    assert bodies["https://p/fr"]["url"] == "/#x" and bodies["https://p/fr"]["tag"] == "test:ping"
+    assert bodies["https://p/fr"]["url"] == "/#x" and bodies["https://p/fr"]["tag"].startswith("test:ping")
 
 
 def test_gone_endpoint_is_forgotten(db, sent, fake_topic):
