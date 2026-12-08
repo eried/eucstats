@@ -6,8 +6,12 @@ having to do anything.
 """
 from __future__ import annotations
 
+import logging
+
 from models import ClanMember
 from services import push
+
+_log = logging.getLogger("eucstats.push")
 
 
 def _active(db, clan_id: str, roles=None) -> list[str]:
@@ -177,11 +181,18 @@ def crew_squares_lost(db, acc: dict, lost_tiles: dict) -> int:
         top = max(st["pending"].items(), key=lambda kv: kv[1])[0]
         wc = db.get(Clan, top)
         if lc is not None and lc.disbanded_at is None and wc is not None:
-            alert_id = _store_alert(db, wc.name, lc.slug, st["tiles"])
-            push.publish(db, "crew:lost", {"clan_id": loser, "slug": lc.slug, "crew": lc.name,
-                                           "taker": wc.name, "n": total,
-                                           "others": len(st["pending"]) > 1,
-                                           "alert_id": alert_id})
+            try:
+                alert_id = _store_alert(db, wc.name, lc.slug, st["tiles"])
+                push.publish(db, "crew:lost", {"clan_id": loser, "slug": lc.slug,
+                                               "crew": lc.name, "taker": wc.name, "n": total,
+                                               "others": len(st["pending"]) > 1,
+                                               "alert_id": alert_id})
+            except Exception:
+                # Keep this crew's count and leave its quiet period unstarted: the next
+                # redraw tries again. The other crews, and the saved state, go on.
+                db.rollback()
+                _log.exception("push: squares-taken alert failed for a crew")
+                continue
             sent += 1
         st.update(last_sent=t, pending={}, tiles=[])
     _set_json_meta(db, _STATE, state)

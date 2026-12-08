@@ -171,3 +171,22 @@ def test_rebuild_hands_lost_tiles_to_push(db, monkeypatch):
     _set_crews(db, enabled=True)
     territory.rebuild(db)
     assert isinstance(seen.get("acc"), dict) and isinstance(seen.get("lost"), dict)
+
+
+def test_a_send_that_blows_up_keeps_the_count_for_the_next_redraw(db, primed, sent, monkeypatch):
+    owls, wolves = primed
+    t1, t2 = _tiles(3), _tiles(2, 10)
+    real = push.publish
+
+    def boom(*a, **k):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(push, "publish", boom)
+    assert push_crew.crew_squares_lost(db, _acc(owls, wolves, t1), _lost(owls, wolves, t1)) == 0
+    assert sent == []
+    # the next redraw, minutes later: the 3 squares were not lost and the quiet period
+    # did not start, so they go out now together with the new 2
+    monkeypatch.setattr(push, "publish", real)
+    _advance(sent, 300)
+    assert push_crew.crew_squares_lost(db, _acc(owls, wolves, t2), _lost(owls, wolves, t2)) == 1
+    assert sent[0][1]["body"] == "Wheel Wolves took 5 of your squares."
