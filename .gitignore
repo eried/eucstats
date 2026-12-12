@@ -35,3 +35,6 @@ review/
 
 # reviewer probe scripts: written against the live code during a review, never part of the suite
 tests/test_zz_probe_*.py
+
+# Local-only tokens (e.g. Clarity data export); never committed
+/.secrets/
