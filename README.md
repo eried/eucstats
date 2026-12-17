@@ -33,7 +33,3 @@ uvicorn main:app --reload
 ```
 
 The admin panel lives at `/admin` (one-time TOTP enrollment on first visit)
-
-## Why?
-
-I want a public scoreboard to make a fun community without accounts, locked features behind paywalls or a montly subscription
