@@ -1,9 +1,9 @@
 # EUC Stats leaderboards
 
 [![License: MIT](https://img.shields.io/github/license/eried/eucviewer)](LICENSE)
-[![EUC Viewer](https://img.shields.io/badge/Web-EUC_Viewer-39d98a)](https://eucviewer.ried.no)
+[![EUC Viewer](https://img.shields.io/badge/Web-EUC_Viewer-39d98a)](https://github.com/eried/eucviewer)
 [![EUC Planet](https://img.shields.io/badge/App-EUC_Planet-3DDC84?logo=googleplay&logoColor=white)](https://github.com/eried/eucplanet)
-[![EUC Stats](https://img.shields.io/badge/Web-EUC_Stats-39d98a)](https://github.com/eried/eucstats)
+[![EUC Stats](https://img.shields.io/badge/Web-EUC_Stats-39d98a)](https://eucstats.ried.no)
 [![Telegram](https://img.shields.io/badge/Telegram-EUCPlanetApp-26A5E4?logo=telegram&logoColor=white)](https://t.me/EUCPlanetApp)
 [![Donate](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=AEB2RPZHNRTKG)
 
