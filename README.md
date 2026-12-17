@@ -24,7 +24,7 @@ Public leaderboards and a world heatmap for electric unicycle riders, [eucstats.
 - **Crews is the one exception, and it is opt-in.** If you join a crew, the squares you ride are painted in your crew's colour and your name is on the crew's roster
 - We keep aggregates, not details about rides
 
-## Run it yourself
+## Run it
 
 ```bash
 pip install -r requirements.txt
