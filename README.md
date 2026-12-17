@@ -1,4 +1,4 @@
-# EUC Stats leaderboards
+# EUC Leaderboards
 
 [![License: MIT](https://img.shields.io/github/license/eried/eucviewer)](LICENSE)
 [![EUC Viewer](https://img.shields.io/badge/Web-EUC_Viewer-39d98a)](https://github.com/eried/eucviewer)
@@ -7,7 +7,7 @@
 [![Telegram](https://img.shields.io/badge/Telegram-EUCPlanetApp-26A5E4?logo=telegram&logoColor=white)](https://t.me/EUCPlanetApp)
 [![Donate](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=AEB2RPZHNRTKG)
 
-Public leaderboards and a world heatmap for electric unicycle riders, [eucstats.ried.no](https://eucstats.ried.no). Works with [EUC Planet](https://github.com/eried/eucplanet). No mandatory account, subscription, payments, no email, no ads, and I don't sell your info to anyone
+Public **GRATIS** leaderboards and a world heatmap for electric unicycle riders, [eucstats.ried.no](https://eucstats.ried.no). Works with [EUC Planet](https://github.com/eried/eucplanet). No mandatory account, subscription, payments, no email, no ads, and I don't sell your info
 
 ## Features
 
