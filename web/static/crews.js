@@ -1668,7 +1668,8 @@
         if (typeof detail === "string") {
           try { detail = JSON.parse(detail); } catch (e) { detail = { detail: detail }; }
         }
-        if (ev && r.ok && window.ctag) window.ctag(ev);
+        // `typeof`: this wrapper is also lifted into node by the write-dedupe tests.
+        if (ev && r.ok && typeof window !== "undefined" && window.ctag) window.ctag(ev);
         return { ok: r.ok, status: r.status, body: b, err: r.ok ? null : (detail || {}) };
       });
     });
