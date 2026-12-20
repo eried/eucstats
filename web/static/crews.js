@@ -1627,6 +1627,20 @@
   // so this one set covers join, create, leave, disband, promote, remove and approve.
   var inFlight = {};
 
+  // The Clarity event a successful write is counted under. Named by what was done, never by
+  // which crew: the slug in the path is dropped, so nothing in Clarity names a crew or a rider.
+  var EVENTS = { "/api/v1/crews": "crew_create", "/api/v1/crews/leave": "crew_leave",
+                 "/api/v1/crews/signout": "crew_signout", "/api/v1/pair/start": "signin_start" };
+  var ACTIONS = { join: "crew_join", decide: "crew_decide", remove: "crew_remove",
+                  role: "crew_role", disband: "crew_disband", claim: "crew_claim",
+                  newcode: "crew_newcode", edit: "crew_edit" };
+  function eventFor(path) {
+    var bare = path.split("?")[0];
+    if (EVENTS[bare]) return EVENTS[bare];
+    var m = /^\/api\/v1\/crews\/[^/]+\/([a-z]+)$/.exec(bare);
+    return m && ACTIONS[m[1]] ? ACTIONS[m[1]] : null;
+  }
+
   function api(method, path, body) {
     // The BODY is part of the key. Keyed on method and path alone, two different riders
     // decided through one endpoint were one key: Let in on row 1, then Let in on row 2 four
@@ -1643,6 +1657,7 @@
       opt.headers["Content-Type"] = "application/json";
       opt.body = JSON.stringify(body);
     }
+    var ev = method === "POST" ? eventFor(path) : null;
     var p = fetch(path, opt).catch(function () {
       // No catch at all before this: a dropped request rejected, the .then never ran, and
       // "Create crew" stayed disabled with nothing on screen to say why.
@@ -1653,6 +1668,7 @@
         if (typeof detail === "string") {
           try { detail = JSON.parse(detail); } catch (e) { detail = { detail: detail }; }
         }
+        if (ev && r.ok && window.ctag) window.ctag(ev);
         return { ok: r.ok, status: r.status, body: b, err: r.ok ? null : (detail || {}) };
       });
     });
@@ -3514,6 +3530,7 @@
         api("GET", "/api/v1/pair/poll?token=" + encodeURIComponent(pairToken))
           .then(function (p) {
             if (p.ok && p.body.status === "paired") {
+              if (window.ctag) window.ctag("signin_done");
               stopPairing();
               // the one step that spans two devices is the one that most needs a visible
               // result; every other action already reveals itself

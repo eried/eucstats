@@ -13,6 +13,8 @@
   var API = "/api/v1/push";
   var deferred = null;            // the browser's install prompt, kept for the button
 
+  // A Clarity event, by name only. A no-op where Clarity is not loaded (local, dev, tests).
+  function tag(n) { try { if (typeof window.clarity === "function") window.clarity("event", n); } catch (e) {} }
   function T(k, v) { return typeof window.t === "function" ? window.t(k, v) : k; }
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -56,9 +58,11 @@
     if (deferred) {
       var d = deferred;
       deferred = null;
+      tag("install_prompt");
       try { d.prompt(); } catch (e) {}
       return;
     }
+    tag(isIOS ? "install_steps_ios" : "install_steps");
     window.openModal(T("push.install.h"),
       '<div class="ntf">' + (isIOS ? iosSteps(false)
         : '<div class="ntfstep">' + ICON_PHONE + "<div>" + esc(T("push.install.android")) + "</div></div>")
@@ -214,7 +218,7 @@
 
   function turnOn() {
     Notification.requestPermission().then(function (perm) {
-      if (perm !== "granted") { return refresh(); }
+      if (perm !== "granted") { tag("push_denied"); return refresh(); }
       return Promise.all([registration(), fetch(API + "/key").then(function (r) { return r.json(); })])
         .then(function (rk) {
           var reg = rk[0];
@@ -231,7 +235,8 @@
             return s.unsubscribe().catch(function () {}).then(fresh);
           });
         })
-        .then(subscribeWith);
+        .then(subscribeWith)
+        .then(function () { tag("push_on"); });
     }).catch(fail);
   }
 
@@ -240,7 +245,7 @@
     var ep = sub ? sub.endpoint : null;
     (sub ? sub.unsubscribe().catch(function () {}) : Promise.resolve())
       .then(function () { return ep ? post("/unsubscribe", { endpoint: ep }) : null; })
-      .then(refresh).catch(fail);
+      .then(function () { tag("push_off"); return refresh(); }).catch(fail);
   }
 
   function bind() {

@@ -853,6 +853,10 @@ function countUp(el,target,dur,dec){const t=+target||0;let from;
   function step(now){if(s0===null)s0=now;let p=Math.min(1,(now-s0)/dur);p=1-Math.pow(1-p,3);const v=from+delta*p;el.textContent=dec?v.toFixed(dec):Math.round(v).toLocaleString();if(p<1)requestAnimationFrame(step);else{el.textContent=dec?t.toFixed(dec):Math.round(t).toLocaleString();el.dataset.cur=""+t;}}
   requestAnimationFrame(step);}
 const DOCK=["riders","crews","countries","wheels","brands","records","tech"];
+// A Clarity event, by name only: never a slug, a rider or anything typed. A no-op where the
+// Clarity tag is not on the page (local, dev, tests), so it costs nothing there.
+function ctag(n){try{if(typeof window.clarity==="function")window.clarity("event",n);}catch(e){}}
+window.ctag=ctag;
 function setPanel(name,title,html){
   const prev=openPanel;
   // territory rectangles are this mode's alone — switching away puts the heatmap back
@@ -879,6 +883,7 @@ function setPanel(name,title,html){
   // from `visibility:hidden`, and focusing a hidden element is silently ignored -- measured
   // `focusInPanel: false` with the call made inline here.
   requestAnimationFrame(()=>{try{ptitle.focus({preventScroll:true});}catch(e){}});
+  if(prev!==name)ctag("panel_"+name);   // a Clarity event per panel a reader opens, not per refresh
   if(prev!==name){   // animate on open/switch only — NOT on in-place refresh (prev===name)
     let anim="panUp";
     if(prev!==null){const oi=DOCK.indexOf(prev),ni=DOCK.indexOf(name);anim=(ni>oi)?"panRight":"panLeft";}
