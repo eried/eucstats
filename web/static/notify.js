@@ -390,14 +390,15 @@
     }).catch(function () {});
   }
 
-  // A tap that opened a fresh window lands before the map has loaded and while the dock is
-  // still inert behind the intro: routing then would click nothing and draw on no map.
+  // A tap that opened a fresh window lands before the map has loaded and before the intro
+  // has run: routing then would click nothing and draw on no map, or frame the squares and
+  // have the intro's fly-to carry the camera off them. It used to wait for `.intro` to lose
+  // `inert`, which nothing sets; the page marks the intro done once its fly-to has started.
   function pageReady(ms) {
     return new Promise(function (resolve) {
       var t0 = Date.now();
       (function look() {
-        var intro = document.querySelector(".intro");
-        var ok = window.EUCMap && (!intro || !intro.hasAttribute("inert"));
+        var ok = window.EUCMap && document.documentElement.dataset.intro === "done";
         if (ok || Date.now() - t0 > ms) return resolve(!!ok);
         setTimeout(look, 150);
       })();

@@ -1502,7 +1502,8 @@ async function init(){
   // comment below records what a ReferenceError in here costs: a map and no chrome at all.
   const _deepLink=(()=>{
     const h=(typeof location!=="undefined"&&location.hash||"").replace(/^#/,"").toLowerCase();
-    return /^[a-z]{2,16}$/.test(h);
+    // And an alert's tap (`#crews/lost/<id>`, `#crews/mine/...`): it was sent to one thing too.
+    return /^[a-z]{2,16}$/.test(h)||/^crews\//.test(h);
   })();
   function doIntro(){
     if(introRan||!mapReady||!videoDone) return; introRan=true;
@@ -1510,6 +1511,9 @@ async function init(){
     const [tlon,tlat,tz]=pickTarget();
     map.flyTo({center:[tlon,tlat],zoom:Math.max(1.5,tz-0.5),duration:5000,curve:1.5,easing:easeInOutCubic,essential:true});  // -0.5: settle slightly further out
     runIntro(_deepLink);
+    // The signal notify.js waits on before it moves the camera: anything framed before this
+    // line is carried off by the fly-to above, anything framed after it interrupts it.
+    document.documentElement.dataset.intro="done";
   }
   const vid=document.getElementById("intro"),fx=document.getElementById("introfx");
   // Declared HERE, in init() scope, because doIntro() above calls it. A const inside the

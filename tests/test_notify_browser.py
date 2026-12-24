@@ -414,3 +414,45 @@ def test_lost_squares_are_framed_clear_of_the_dock_and_the_chip(browser, world):
         assert r["top"] >= r["chip"], r
     finally:
         c.close()
+
+
+def test_a_lost_tap_that_opens_a_fresh_window_stays_on_the_lost_squares(browser, world):  # noqa: F811
+    """A tap that opens a new window loads the page AT the alert's hash, intro and all.
+
+    The route waited for `.intro` to lose `inert`, which nothing ever sets, so it ran as soon
+    as the map existed: the squares were framed, and then the intro's own fly-to carried the
+    camera off to wherever it was going. Five seconds later the outline was off screen.
+    """
+    # Sydney: nowhere near any ground in this world, so the intro's own target is elsewhere.
+    tiles = [f"14/{15073 + i}/{9833}" for i in range(4)]
+    db = _db()
+    try:
+        settings.set_meta(db, "push_alert:brwlost4",
+                          json.dumps({"crew": "Rival", "slug": "x", "tiles": tiles}))
+    finally:
+        db.close()
+    c = browser.new_context(viewport={"width": 1280, "height": 820})
+    c.add_init_script(STUB)
+    # Headless Chromium cannot decode the intro's H.264 and errors out of it at once, which
+    # hides the race. A real phone plays it: held here, the video ends on its 14 s safety
+    # timeout, the way a playing one ends, long after the squares were framed.
+    held = []
+    c.route("**/static/intro.mp4*", lambda r: held.append(r))
+    pg = c.new_page()
+    try:
+        t0 = time.time()
+        pg.goto(f"{world['base']}/#crews/lost/brwlost4", wait_until="commit")
+        # The map's first load is slow on a busy machine; the race is after it.
+        pg.wait_for_function("() => window.__ntfLost && window.__ntfLost.n === 4", timeout=90000)
+        # Past the video's 14 s and the intro's 5 s fly-to after it.
+        pg.wait_for_timeout(max(1500, int((21 - (time.time() - t0)) * 1000)))
+        r = pg.evaluate("""() => {
+          const m = window.EUCMap, f = m.getSource('ntf-lost')._data.features;
+          const pts = [];
+          f.forEach(x => x.geometry.coordinates[0].forEach(p => pts.push(m.project(p))));
+          return { inside: pts.every(s => s.x >= 0 && s.y >= 0 && s.x <= innerWidth
+                                          && s.y <= innerHeight), zoom: m.getZoom() };
+        }""")
+        assert r["inside"], r
+    finally:
+        c.close()
