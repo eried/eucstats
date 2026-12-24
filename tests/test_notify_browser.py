@@ -475,3 +475,37 @@ def test_the_dialog_says_so_when_it_cannot_load(browser, world):  # noqa: F811
         assert EN["push.loading"] not in pg.inner_text("#sheetbody")
     finally:
         c.close()
+
+
+def test_a_join_tap_reaches_a_rider_folded_past_the_roster_fold(browser, world):  # noqa: F811
+    """The roster shows six rows and folds the rest behind "Show all", newest last, so the
+    rider a join alert is about was nearly always a hidden row: lit, scrolled to, unseen."""
+    db = _db()
+    try:
+        sids = ["ntf-big-lead"] + [f"ntf-big-{i}" for i in range(8)]
+        for sid in sids:
+            if db.get(models.Rider, sid) is None:
+                db.add(models.Rider(store_id=sid, display_name=sid, platform="google_play",
+                                    flag="NO"))
+                db.commit()
+                db.add(models.Trip(trip_uuid=f"ntf-seed-{sid}", rider_store_id=sid,
+                                   distance_km=5.0, validation_status="validated",
+                                   start_utc=models.utcnow() - timedelta(days=2),
+                                   end_utc=models.utcnow() - timedelta(days=2)))
+                db.commit()
+        if crews.membership(db, "ntf-big-lead") is None:
+            crews.create(db, "ntf-big-lead", "Big Notify Crew", "", join_policy="open")
+        clan = crews.membership(db, "ntf-big-lead").clan_id
+        for sid in sids[1:]:
+            if crews.membership(db, sid) is None:
+                crews.join(db, sid, clan)
+        last = db.get(models.Rider, sids[-1]).public_id
+    finally:
+        db.close()
+    c, pg = _signed(browser, world, "ntf-big-lead")
+    try:
+        _ready(pg)
+        pg.goto(f"{world['base']}/#crews/mine/rider/{last}", wait_until="domcontentloaded")
+        pg.wait_for_selector(f'[data-handle="{last}"].ntfhi', state="visible", timeout=20000)
+    finally:
+        c.close()

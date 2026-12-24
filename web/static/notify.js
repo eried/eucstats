@@ -332,6 +332,14 @@
 
   function flash(el) {
     if (!el) return;
+    // Past the roster's fold too: it shows six rows and hides the rest, newest last, so the
+    // rider a join alert is about is usually a hidden row. Its own "Show all" first, so the
+    // button and its count agree with what is shown.
+    if (el.closest("[hidden]")) {
+      var more = document.getElementById("cr-more");
+      if (more && !more.hidden) more.click();
+      for (var hd = el.closest("[hidden]"); hd; hd = el.closest("[hidden]")) hd.hidden = false;
+    }
     // Unfold whatever holds it (the roster lives in the folded "Manage crew" section): a lit
     // row inside a closed <details> is a tap that shows nothing.
     for (var d = el.parentElement; d; d = d.parentElement) {
