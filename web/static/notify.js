@@ -138,7 +138,10 @@
 
   function html() {
     var st = view.state, sub = view.sub;
-    if (!st) return '<div class="ntf"><p class="ntfnote">' + esc(T("push.loading")) + "</p></div>";
+    // The error line is here too: a /push/state that fails while this shows had nowhere to
+    // say so, and the dialog read "Checking this device..." for ever.
+    if (!st) return '<div class="ntf"><p class="ntfnote ntfload">' + esc(T("push.loading")) + "</p>"
+      + '<p class="ntferr" role="alert" hidden></p></div>';
     var following = st.known ? st.following : [];
     var on = !!(sub && st.known && following.length);
     var h = '<div class="ntf">';
@@ -186,6 +189,8 @@
   function fail() {
     var e = body() && body().querySelector(".ntferr");
     if (e) { e.textContent = T("push.error"); e.hidden = false; }
+    var l = body() && body().querySelector(".ntfload");
+    if (l) l.remove();                          // it is not checking any more
     busy(false);
   }
 
@@ -327,6 +332,14 @@
 
   function flash(el) {
     if (!el) return;
+    // Past the roster's fold too: it shows six rows and hides the rest, newest last, so the
+    // rider a join alert is about is usually a hidden row. Its own "Show all" first, so the
+    // button and its count agree with what is shown.
+    if (el.closest("[hidden]")) {
+      var more = document.getElementById("cr-more");
+      if (more && !more.hidden) more.click();
+      for (var hd = el.closest("[hidden]"); hd; hd = el.closest("[hidden]")) hd.hidden = false;
+    }
     // Unfold whatever holds it (the roster lives in the folded "Manage crew" section): a lit
     // row inside a closed <details> is a tap that shows nothing.
     for (var d = el.parentElement; d; d = d.parentElement) {
@@ -390,14 +403,15 @@
     }).catch(function () {});
   }
 
-  // A tap that opened a fresh window lands before the map has loaded and while the dock is
-  // still inert behind the intro: routing then would click nothing and draw on no map.
+  // A tap that opened a fresh window lands before the map has loaded and before the intro
+  // has run: routing then would click nothing and draw on no map, or frame the squares and
+  // have the intro's fly-to carry the camera off them. It used to wait for `.intro` to lose
+  // `inert`, which nothing sets; the page marks the intro done once its fly-to has started.
   function pageReady(ms) {
     return new Promise(function (resolve) {
       var t0 = Date.now();
       (function look() {
-        var intro = document.querySelector(".intro");
-        var ok = window.EUCMap && (!intro || !intro.hasAttribute("inert"));
+        var ok = window.EUCMap && document.documentElement.dataset.intro === "done";
         if (ok || Date.now() - t0 > ms) return resolve(!!ok);
         setTimeout(look, 150);
       })();

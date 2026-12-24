@@ -3433,8 +3433,9 @@
     var code = document.getElementById("crewcode");
     // Not dots. Six middot characters where a code goes read as LOADING, and the spinner
     // inside the QR frame kept spinning forever behind them, so a refusal -- an expired code
-    // or a spent rate limit -- was dressed as a wait. An em dash is a state, not a promise.
-    if (code) { code.textContent = "—"; code.classList.add("dead"); }
+    // or a spent rate limit -- was dressed as a wait. A cross is a state, not a promise, and
+    // not the em dash it used to be, which riders are never shown.
+    if (code) { code.textContent = "✕"; code.classList.add("dead"); }
     // The spinner too: it is inside `#crewqr` and nothing ever stopped it.
     var spin = document.querySelector("#crewqr .spin");
     if (spin && spin.parentNode) spin.parentNode.removeChild(spin);
@@ -6972,6 +6973,11 @@
       var me = res[0].ok ? res[0].body : { paired: false };
       holdNotice(me);
       ME = me;
+      // The dock's poll learns whether there is a crew from here too, not only from the
+      // load: a rider who signs in, makes or joins a crew in this visit had a dock that
+      // never polled for it until a reload.
+      dockHasCrew = !!me.crew;
+      watchKnocks();
       // The pulse layer is built before this resolves, so without re-applying the filter it
       // always took the "every crew" branch and your own ground never stood out.
       scopePulse();
@@ -7874,10 +7880,13 @@
       stopPairing();
     },
     hide: function () {
-      if (!visible) return;
-      visible = false;
+      // Before the visible check: with the crew squares switched off in the gear the panel
+      // is still open and still polling its sign-in code, and another panel replacing it
+      // has to stop that too.
       panelOpen = false;
       stopPairing();
+      if (!visible) return;
+      visible = false;
       clearLayers();          // rectangles belong to this mode and nowhere else
       heatUnderTerritory(false);
       setHeat(true);

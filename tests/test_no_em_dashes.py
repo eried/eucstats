@@ -75,3 +75,25 @@ def test_the_en_dash_is_still_allowed_where_it_is_punctuation():
         "an en dash turned up somewhere other than a time range. It is allowed as a range "
         "separator and nowhere else -- in prose it reads as the dash Erwin has twice asked "
         "not to see")
+
+
+# The page's own scripts. Their string literals reach a rider just as directly as the tables
+# do -- a dead pairing code was painted as a lone em dash -- but they are JavaScript, so the
+# check is per line: comment lines and trailing `// ...` comments are prose and skipped.
+SCRIPTS = ["web/static/crews.js", "web/static/notify.js", "web/public.py"]
+_TRAILING = __import__("re").compile(r"\s//\s.*$")
+
+
+def test_no_script_string_a_rider_reads_contains_an_em_dash():
+    bad = []
+    for path in SCRIPTS:
+        for n, line in enumerate((ROOT / path).read_text(encoding="utf-8").splitlines(), 1):
+            s = line.strip()
+            if s.startswith(("//", "*", "/*", "#")):
+                continue
+            code = _TRAILING.sub("", line)
+            if EM in code:
+                bad.append(f"  {path}:{n}  {code.strip()[:100]}")
+    assert not bad, (
+        f"{len(bad)} script line(s) put an em dash on screen. Use a glyph that is not a dash:"
+        + NL + NL.join(bad))

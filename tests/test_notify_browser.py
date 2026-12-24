@@ -15,7 +15,7 @@ pytest.importorskip("playwright", reason="needs the playwright package to drive 
 
 import models  # noqa: E402
 from services import crews, pairing, settings  # noqa: E402
-from test_crews_browser import _give_ground, browser, site  # noqa: E402,F401
+from test_crews_browser import EN, _give_ground, browser, site  # noqa: E402,F401
 
 IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 "
           "(KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1")
@@ -412,5 +412,100 @@ def test_lost_squares_are_framed_clear_of_the_dock_and_the_chip(browser, world):
         }""")
         assert r["bottom"] <= r["dock"], r
         assert r["top"] >= r["chip"], r
+    finally:
+        c.close()
+
+
+def test_a_lost_tap_that_opens_a_fresh_window_stays_on_the_lost_squares(browser, world):  # noqa: F811
+    """A tap that opens a new window loads the page AT the alert's hash, intro and all.
+
+    The route waited for `.intro` to lose `inert`, which nothing ever sets, so it ran as soon
+    as the map existed: the squares were framed, and then the intro's own fly-to carried the
+    camera off to wherever it was going. Five seconds later the outline was off screen.
+    """
+    # Sydney: nowhere near any ground in this world, so the intro's own target is elsewhere.
+    tiles = [f"14/{15073 + i}/{9833}" for i in range(4)]
+    db = _db()
+    try:
+        settings.set_meta(db, "push_alert:brwlost4",
+                          json.dumps({"crew": "Rival", "slug": "x", "tiles": tiles}))
+    finally:
+        db.close()
+    c = browser.new_context(viewport={"width": 1280, "height": 820})
+    c.add_init_script(STUB)
+    # Headless Chromium cannot decode the intro's H.264 and errors out of it at once, which
+    # hides the race. A real phone plays it: held here, the video ends on its 14 s safety
+    # timeout, the way a playing one ends, long after the squares were framed.
+    held = []
+    c.route("**/static/intro.mp4*", lambda r: held.append(r))
+    pg = c.new_page()
+    try:
+        t0 = time.time()
+        pg.goto(f"{world['base']}/#crews/lost/brwlost4", wait_until="commit")
+        # The map's first load is slow on a busy machine; the race is after it.
+        pg.wait_for_function("() => window.__ntfLost && window.__ntfLost.n === 4", timeout=90000)
+        # Past the video's 14 s and the intro's 5 s fly-to after it.
+        pg.wait_for_timeout(max(1500, int((21 - (time.time() - t0)) * 1000)))
+        r = pg.evaluate("""() => {
+          const m = window.EUCMap, f = m.getSource('ntf-lost')._data.features;
+          const pts = [];
+          f.forEach(x => x.geometry.coordinates[0].forEach(p => pts.push(m.project(p))));
+          return { inside: pts.every(s => s.x >= 0 && s.y >= 0 && s.x <= innerWidth
+                                          && s.y <= innerHeight), zoom: m.getZoom() };
+        }""")
+        assert r["inside"], r
+    finally:
+        c.close()
+
+
+def test_the_dialog_says_so_when_it_cannot_load(browser, world):  # noqa: F811
+    """A failed `/push/state` left "Loading..." on screen for ever.
+
+    `fail()` writes into the dialog's `.ntferr` line, and the loading markup had none, so the
+    failure found nothing to write into and the reader waited on a dialog that had given up.
+    """
+    c, pg = _signed(browser, world, "ntf-mem")
+    try:
+        _ready(pg)
+        pg.route("**/api/v1/push/state", lambda r: r.fulfill(status=500, body="{}"))
+        pg.wait_for_function("() => window.openModal && window.EUCNotify", timeout=20000)
+        pg.evaluate("() => window.EUCNotify.open('crew')")
+        pg.wait_for_selector("#sheetbody .ntferr:not([hidden])", timeout=10000)
+        assert pg.inner_text("#sheetbody .ntferr").strip() == EN["push.error"]
+        assert EN["push.loading"] not in pg.inner_text("#sheetbody")
+    finally:
+        c.close()
+
+
+def test_a_join_tap_reaches_a_rider_folded_past_the_roster_fold(browser, world):  # noqa: F811
+    """The roster shows six rows and folds the rest behind "Show all", newest last, so the
+    rider a join alert is about was nearly always a hidden row: lit, scrolled to, unseen."""
+    db = _db()
+    try:
+        sids = ["ntf-big-lead"] + [f"ntf-big-{i}" for i in range(8)]
+        for sid in sids:
+            if db.get(models.Rider, sid) is None:
+                db.add(models.Rider(store_id=sid, display_name=sid, platform="google_play",
+                                    flag="NO"))
+                db.commit()
+                db.add(models.Trip(trip_uuid=f"ntf-seed-{sid}", rider_store_id=sid,
+                                   distance_km=5.0, validation_status="validated",
+                                   start_utc=models.utcnow() - timedelta(days=2),
+                                   end_utc=models.utcnow() - timedelta(days=2)))
+                db.commit()
+        if crews.membership(db, "ntf-big-lead") is None:
+            crews.create(db, "ntf-big-lead", "Big Notify Crew", "", join_policy="open")
+        clan = crews.membership(db, "ntf-big-lead").clan_id
+        for sid in sids[1:]:
+            if crews.membership(db, sid) is None:
+                crews.join(db, sid, clan)
+        last = db.get(models.Rider, sids[-1]).public_id
+    finally:
+        db.close()
+    c, pg = _signed(browser, world, "ntf-big-lead")
+    try:
+        _ready(pg)
+        pg.goto(f"{world['base']}/#crews/mine/rider/{last}", wait_until="domcontentloaded")
+        pg.wait_for_selector(f'[data-handle="{last}"].ntfhi', state="visible", timeout=20000)
     finally:
         c.close()

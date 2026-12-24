@@ -2,6 +2,7 @@
 monochrome/silhouette UI, openable tool panels, and fly-to-winner. /api/v1."""
 import datetime
 import os
+import re
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
@@ -861,7 +862,15 @@ const DOCK=["riders","crews","countries","wheels","brands","records","tech"];
 // Clarity tag is not on the page (local, dev, tests), so it costs nothing there.
 function ctag(n){try{if(typeof window.clarity==="function")window.clarity("event",n);}catch(e){}}
 window.ctag=ctag;
+// Bumped by every panel switch and every board asked for. A fetch that finds it moved on
+// was asked for by a tab or a section the reader has already left, and paints nothing.
+let NAVSEQ=0;
+// Keyboard access for a row that does something when pressed, the way crews.js pressable()
+// does it: a click handler on a div is a control Tab never reaches and Enter never fires.
+function pressOn(el,fn){el.tabIndex=0;el.setAttribute("role","button");el.onclick=fn;
+  el.onkeydown=e=>{if(e.key!=="Enter"&&e.key!==" "&&e.key!=="Spacebar")return;e.preventDefault();fn.call(el,e);};}
 function setPanel(name,title,html){
+  NAVSEQ++;
   const prev=openPanel;
   // territory rectangles are this mode's alone — switching away puts the heatmap back
   if(name!=="crews"&&window.EUCCrews)window.EUCCrews.hide();
@@ -963,11 +972,12 @@ function showRiders(){
   bindTips(pbody,true);if(vis[sel])loadBoard(vis[sel].k);
 }
 async function loadBoard(k){
+  const my=++NAVSEQ;
   const b=BOARDS.find(x=>x.k===k),rows=(await j(`/leaderboards/${k}?limit=30`)).entries,cont=document.getElementById("lb");
-  if(!cont)return;
+  if(!cont||my!==NAVSEQ)return;
   if(b){var ci=IC[b.k]||IC[b.ic]||'';setCap(b.tone?'<span style="color:'+b.tone+'">'+ci+'</span>':ci,bd(b));}
   cont.innerHTML=podList(rows,{av:true,flag:e=>anonView(e)?null:e.flag,label:e=>anonView(e)?anonName(e):escH(e.name||'rider'),val:e=>bval(b,e[b.c]),click:true});
-  cont.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>flyToRider(rows[+el.dataset.i]));
+  cont.querySelectorAll("[data-i]").forEach(el=>pressOn(el,()=>flyToRider(rows[+el.dataset.i])));
   fitTop3(rows,e=>[e.lon,e.lat]);
 }
 const GBOARDS=[
@@ -991,7 +1001,7 @@ const GBOARDS=[
 const GNK={dist:"b.mileage.n",speed:"b.speed.n",accel:"b.accel.n",gforce:"b.gforce.n",power:"b.power.n",current:"b.current.n",voltage:"b.voltage.n",riders:"g.riders",trips:"g.rides",ascent:"b.ascent.n",range:"b.range.n",eff:"b.efficiency.n",climb:"b.peak.n",alt:"b.althigh.n",temp:"b.temphigh.n",cutout:"b.cutout.n"};
 GBOARDS.forEach(b=>{b.nk=GNK[b.k]||("b."+b.k+".n");b.dk="g."+b.k+".d";});
 let GROWS=null;
-function gval(b,e){const v=e[b.key];if(v==null)return "—";if(b.k==="cutout")return r1(mph()?v*1.609:v)+" /1000"+(mph()?"mi":"km");if(b.conv==="dist")return dnum(v)+" "+dunit();if(b.conv==="spd")return snum(v)+" "+sunit();if(b.conv==="alt")return anum(v)+" "+aunit();if(b.conv==="temp")return tnum(v)+tunit();if(b.conv==="trate")return trnum(v)+trunit();return r2(v)+(b.u||"");}
+function gval(b,e){const v=e[b.key];if(v==null)return "·";if(b.k==="cutout")return r1(mph()?v*1.609:v)+" /1000"+(mph()?"mi":"km");if(b.conv==="dist")return dnum(v)+" "+dunit();if(b.conv==="spd")return snum(v)+" "+sunit();if(b.conv==="alt")return anum(v)+" "+aunit();if(b.conv==="temp")return tnum(v)+tunit();if(b.conv==="trate")return trnum(v)+trunit();return r2(v)+(b.u||"");}
 function renderGroup(b,cfg){
   const cont=document.getElementById("lb");if(!cont||!GROWS)return;
   setCap(b.ic||'',bd(b));
@@ -1000,12 +1010,14 @@ function renderGroup(b,cfg){
   const src=(b.key==="top_speed"&&GANON.length)?GROWS.concat(GANON):GROWS;
   const rows=src.filter(e=>e[b.key]!=null).slice().sort((x,y)=>b.asc?((x[b.key]||1e9)-(y[b.key]||1e9)):((y[b.key]||0)-(x[b.key]||0)));
   cont.innerHTML=podList(rows,Object.assign({label:e=>escH(e.name||e.country),val:e=>gval(b,e),sub:e=>ridersN(e.riders)},cfg));
-  if(cfg.click){cont.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>flyToCountry(rows[+el.dataset.i]));
+  if(cfg.click){cont.querySelectorAll("[data-i]").forEach(el=>pressOn(el,()=>flyToCountry(rows[+el.dataset.i])));
     fitTop3(rows,e=>{const c=CENTROIDS[(e.country||"").toUpperCase()];return c?[c[0],c[1]]:null;});}
-  if(cfg.flow) cont.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>brandFlow(rows[+el.dataset.i].name));
+  if(cfg.flow) cont.querySelectorAll("[data-i]").forEach(el=>pressOn(el,()=>brandFlow(rows[+el.dataset.i].name)));
 }
 async function showGroupPanel(kind,name,title,cfg){
+  const my=++NAVSEQ;
   const _g=await j("/groups/"+kind);
+  if(my!==NAVSEQ)return;
   GROWS=_g.entries; GANON=_g.anon_speed||[];   // real speeds with no country attached
   const hid=(HIDE.groups&&HIDE.groups[name])||[];   // each section keeps its own hidden tabs
   const isH=b=>hid.includes(b.k);
@@ -1024,9 +1036,11 @@ function ridersN(n){const C=window.EUCCrews,k=C&&C.pluralKey?C.pluralKey("u.ride
 function showWheels(){showGroupPanel("wheel","wheels",t("title.wheels"),{icon:WHEELIC,label:e=>escH(e.name),sub:e=>(e.brand?escH(e.brand)+" · ":"")+ridersN(e.riders||0)});}
 function showBrands(){showGroupPanel("brand","brands",t("title.brands"),{iconFn:e=>brandLogo(e.name),flow:true});}
 async function showRecords(){
-  const recs=orderBy((await j("/records")).filter(r=>r.value!=null&&(isAdminView()||!HIDE.records.includes(r.key))),ORDER.records,r=>r.key);
+  const my=++NAVSEQ,_r=await j("/records");
+  if(my!==NAVSEQ)return;
+  const recs=orderBy(_r.filter(r=>r.value!=null&&(isAdminView()||!HIDE.records.includes(r.key))),ORDER.records,r=>r.key);
   setPanel("records",t("title.records"),`<div class="recs">${recs.map((r,i)=>`<div class="rec sel${HIDE.records.includes(r.key)?' peek':''}" data-i="${i}" style="animation:rowin .5s both;animation-delay:${i*60}ms"><div class="recmed">${MEDAL}</div><div class="recmain"><div class="reclbl">${t("rec."+r.key)}</div><div class="recrider">${anonView(r.rider)?GLOBE():cc(r.rider.flag)}${av(r.rider.id,r.rider.has_avatar,r.rider)}<span>${anonView(r.rider)?anonName(r.rider):escH(r.rider.name||'rider')}</span></div></div><div class="recval">${recval(r.key,r.value)}</div></div>`).join("")||'<div class="empty">'+t("empty.norecords")+'</div>'}</div>`);
-  pbody.querySelectorAll(".rec.sel").forEach(el=>el.onclick=()=>flyToRider(recs[+el.dataset.i].rider));
+  pbody.querySelectorAll(".rec.sel").forEach(el=>pressOn(el,()=>flyToRider(recs[+el.dataset.i].rider)));
 }
 async function showTech(){
   const d=await j("/stats/versions");
@@ -1210,13 +1224,13 @@ function renderChampions(){
   // the map just did, reads as the card changing its mind. `_restart` is the same 30s grace
   // the switch takes.
   const held=()=>{if(decks.length>1&&ch._restart)ch._restart();};
-  ch.querySelectorAll(".cline[data-sid]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const c=[C.day,C.week,C.month].find(x=>x&&x.id===el.dataset.sid);if(c)flyToRider(c);held();};});
+  ch.querySelectorAll(".cline[data-sid]").forEach(el=>{el.style.cursor="pointer";pressOn(el,()=>{const c=[C.day,C.week,C.month].find(x=>x&&x.id===el.dataset.sid);if(c)flyToRider(c);held();});});
   // A crew row opens that crew, the way a rider row flies to that rider.
-  ch.querySelectorAll(".cline[data-crew]").forEach(el=>{el.style.cursor="pointer";el.onclick=(e)=>{
+  ch.querySelectorAll(".cline[data-crew]").forEach(el=>{el.style.cursor="pointer";pressOn(el,(e)=>{
     e.stopPropagation();
     if(window.EUCCrews&&window.EUCCrews.openCrew)window.EUCCrews.openCrew(el.dataset.crew);
     held();
-  };});
+  });});
   const tb=document.querySelector(".topbar");
   const setC=(v)=>{if(tb)tb.classList.toggle("collapsed",v);if(ch)ch.style.cursor=(tb&&tb.classList.contains("tight"))?"default":"pointer";try{localStorage.setItem("eucstats_champ_collapsed",v?"1":"0");}catch(_){}};
   const col=ch.querySelector(".ccol");
@@ -1488,7 +1502,8 @@ async function init(){
   // comment below records what a ReferenceError in here costs: a map and no chrome at all.
   const _deepLink=(()=>{
     const h=(typeof location!=="undefined"&&location.hash||"").replace(/^#/,"").toLowerCase();
-    return /^[a-z]{2,16}$/.test(h);
+    // And an alert's tap (`#crews/lost/<id>`, `#crews/mine/...`): it was sent to one thing too.
+    return /^[a-z]{2,16}$/.test(h)||/^crews\//.test(h);
   })();
   function doIntro(){
     if(introRan||!mapReady||!videoDone) return; introRan=true;
@@ -1496,6 +1511,9 @@ async function init(){
     const [tlon,tlat,tz]=pickTarget();
     map.flyTo({center:[tlon,tlat],zoom:Math.max(1.5,tz-0.5),duration:5000,curve:1.5,easing:easeInOutCubic,essential:true});  // -0.5: settle slightly further out
     runIntro(_deepLink);
+    // The signal notify.js waits on before it moves the camera: anything framed before this
+    // line is carried off by the fly-to above, anything framed after it interrupts it.
+    document.documentElement.dataset.intro="done";
   }
   const vid=document.getElementById("intro"),fx=document.getElementById("introfx");
   // Declared HERE, in init() scope, because doIntro() above calls it. A const inside the
@@ -1867,6 +1885,18 @@ _CREW_PAGE = r"""<!doctype html>
 </div>
 </body></html>"""
 
+_PLACEHOLDER = re.compile(r"__[A-Z0-9]+__")
+
+
+def _fill_crew_page(values: dict) -> str:
+    """The crew page with every placeholder filled in one pass.
+
+    A chain of `.replace()` re-read its own output, so a crew named or described with a later
+    placeholder (`__DESC__`, `__QRSVG__`) had it substituted again. One pass never looks at
+    what it has already put in.
+    """
+    return _PLACEHOLDER.sub(lambda m: values.get(m.group(0), m.group(0)), _CREW_PAGE)
+
 
 def _qr_svg(text: str) -> str:
     """The code as inline SVG, one rect per dark module run.
@@ -1930,22 +1960,19 @@ def crew_page(slug: str, request: Request, db: Session = Depends(get_db)):
         # front of a backpack with their camera out, and "not found" tells them they scanned it
         # wrong when in fact they scanned it right.
         gone = (db.query(Clan).filter(Clan.slug == slug).first())
-        body = _CREW_PAGE
         name = _e(gone.name) if gone else _e(slug)
         return HTMLResponse(
-            body.replace("__LANG__", _e(loc)).replace("__TITLE__", name)
-                .replace("__OGTITLE__", name).replace("__BLURB__", _e(t("crew.pub.folded")))
-                .replace("__NAME__", name).replace("__SLUG__", _e(slug))
-                .replace("__DESC__", f'<p class="desc">{_e(t("crew.pub.folded"))}</p>')
-                .replace("__RIDERS__", "").replace("__POLICY__", "")
-                .replace("__PATTERN__", "solid").replace("__COLOUR__", "#4a4a4a")
-                .replace("__TILES__", "0").replace("__TILESW__", "").replace("__KM2__", "0")
-                .replace("__OPEN__", _e(t("crew.pub.open",
-                        host=_origin(request).split("://", 1)[-1].rstrip("/"))))
-                .replace("__QRSVG__", "").replace("__SCAN__", "")
-                .replace("__URL__", "").replace("__URLTEXT__", "")
-                .replace("__ORIGIN__", _e(_origin(request)))
-                .replace("__ASSETV__", _asset_version()),
+            _fill_crew_page({
+                "__LANG__": _e(loc), "__TITLE__": name, "__OGTITLE__": name,
+                "__BLURB__": _e(t("crew.pub.folded")), "__NAME__": name, "__SLUG__": _e(slug),
+                "__DESC__": f'<p class="desc">{_e(t("crew.pub.folded"))}</p>',
+                "__INV__": "", "__RIDERS__": "", "__POLICY__": "",
+                "__PATTERN__": "solid", "__COLOUR__": "#4a4a4a",
+                "__TILES__": "0", "__TILESW__": "", "__KM2__": "0",
+                "__OPEN__": _e(t("crew.pub.open",
+                                 host=_origin(request).split("://", 1)[-1].rstrip("/"))),
+                "__QRSVG__": "", "__SCAN__": "", "__URL__": "", "__URLTEXT__": "",
+                "__ORIGIN__": _e(_origin(request)), "__ASSETV__": _asset_version()}),
             status_code=404, headers={"Cache-Control": "public, max-age=60"})
 
     n = (db.query(ClanMember)
@@ -1991,45 +2018,46 @@ def crew_page(slug: str, request: Request, db: Session = Depends(get_db)):
     cta_text = (t("crew.pub.open", host=host) if joined
                 else t("crew.pub.joinvia", host=host))
     resp = HTMLResponse(
-        _CREW_PAGE
-        .replace("__LANG__", _e(loc))
-        .replace("__TITLE__", _e(f"{clan.name} · EUC Stats"))
-        .replace("__OGTITLE__", _e(clan.name))
-        .replace("__BLURB__", _e(clan.description or t("crew.pub.what")))
-        .replace("__NAME__", _e(clan.name))
-        .replace("__SLUG__", _e(clan.slug))
-        # A permanent invite arrives as /c/<slug>?i=<key> and has to survive the hop into the
-        # app, or an invite-only crew asks the holder of a valid invitation for a code. The key
-        # rides across as `code`, which is the parameter the panel already reads and which
-        # `crews.join` now accepts either half of. Echoed only when it is the real one: this
-        # value comes off the query string, so anything else is somebody else's text.
-        .replace("__INV__", ("&code=" + _e(inv)) if inv else "")
-        .replace("__COLOUR__", _e(clan.colour or "#a9a9a9"))
-        .replace("__PATTERN__", _e(clan.pattern or "solid"))
-        .replace("__RIDERS__", _e(t("crew.rider1" if n == 1 else "crew.riders", n=n)))
-        .replace("__POLICY__", _e(t(f"crew.policy.{clan.join_policy}")))
-        .replace("__DESC__", desc)
-        .replace("__TILES__", f"{tiles:,}".replace(",", " "))
-        # "squares IN ONE PIECE". The figure is the biggest connected patch, and the label
-        # said only "squares" -- so a stranger reads 91 as everything the crew holds, which
-        # for Holmenkollen is 119. The crew's own card has always been explicit about this;
-        # the page strangers actually read was not. `crew.mine.ao` is that phrase already,
-        # so this costs no new string in nineteen tables.
-        .replace("__TILESW__", _e(t("crew.tile1" if tiles == 1 else "crew.tiles", n="").strip()
-                                  + " " + t("crew.mine.ao")))
-        .replace("__KM2__", f"{clan.terr_best_km2 or 0:.0f}")
-        # The page a stranger reaches by scanning a backpack is a recruitment page, and
-        # its only control said "Open in EUC Stats" -- it stated "anyone can join" and
-        # then offered no way to. One button, labelled by the policy it will meet:
-        # an open crew says join, an approval crew says ask, and an invite-only crew
-        # says open, because without a code that is honestly all this can do.
-        .replace("__OPEN__", _e(cta_text))
-        .replace("__QRSVG__", _qr_svg(url))
-        .replace("__SCAN__", _e(t("crew.pub.scan")))
-        .replace("__URL__", _e(url))
-        .replace("__URLTEXT__", _e(url.split("://", 1)[-1]))
-        .replace("__ORIGIN__", _e(origin))
-        .replace("__ASSETV__", _asset_version()),
+        _fill_crew_page({
+            "__LANG__": _e(loc),
+            "__TITLE__": _e(f"{clan.name} · EUC Stats"),
+            "__OGTITLE__": _e(clan.name),
+            "__BLURB__": _e(clan.description or t("crew.pub.what")),
+            "__NAME__": _e(clan.name),
+            "__SLUG__": _e(clan.slug),
+            # A permanent invite arrives as /c/<slug>?i=<key> and has to survive the hop into the
+            # app, or an invite-only crew asks the holder of a valid invitation for a code. The key
+            # rides across as `code`, which is the parameter the panel already reads and which
+            # `crews.join` now accepts either half of. Echoed only when it is the real one: this
+            # value comes off the query string, so anything else is somebody else's text.
+            "__INV__": ("&code=" + _e(inv)) if inv else "",
+            "__COLOUR__": _e(clan.colour or "#a9a9a9"),
+            "__PATTERN__": _e(clan.pattern or "solid"),
+            "__RIDERS__": _e(t("crew.rider1" if n == 1 else "crew.riders", n=n)),
+            "__POLICY__": _e(t(f"crew.policy.{clan.join_policy}")),
+            "__DESC__": desc,
+            "__TILES__": f"{tiles:,}".replace(",", " "),
+            # "squares IN ONE PIECE". The figure is the biggest connected patch, and the label
+            # said only "squares" -- so a stranger reads 91 as everything the crew holds, which
+            # for Holmenkollen is 119. The crew's own card has always been explicit about this;
+            # the page strangers actually read was not. `crew.mine.ao` is that phrase already,
+            # so this costs no new string in nineteen tables.
+            "__TILESW__": _e(t("crew.tile1" if tiles == 1 else "crew.tiles", n="").strip()
+                + " " + t("crew.mine.ao")),
+            "__KM2__": f"{clan.terr_best_km2 or 0:.0f}",
+            # The page a stranger reaches by scanning a backpack is a recruitment page, and
+            # its only control said "Open in EUC Stats" -- it stated "anyone can join" and
+            # then offered no way to. One button, labelled by the policy it will meet:
+            # an open crew says join, an approval crew says ask, and an invite-only crew
+            # says open, because without a code that is honestly all this can do.
+            "__OPEN__": _e(cta_text),
+            "__QRSVG__": _qr_svg(url),
+            "__SCAN__": _e(t("crew.pub.scan")),
+            "__URL__": _e(url),
+            "__URLTEXT__": _e(url.split("://", 1)[-1]),
+            "__ORIGIN__": _e(origin),
+            "__ASSETV__": _asset_version(),
+        }),
         # Cacheable for a stranger, private for a reader it knows.
         #
         # This was unconditionally `public, max-age=60`, on the stated grounds that no cookie

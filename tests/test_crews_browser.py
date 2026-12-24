@@ -2294,3 +2294,184 @@ def test_a_name_in_best_riders_flies_to_where_that_rider_rides(rivals):
         f"the camera landed {off:.1f}km from the rider it was sent to ({seen['lat']}, "
         f"{seen['lon']}), which is further than the privacy jitter can account for")
 
+
+
+# The 30 s knock poll, at test speed. Only that one interval: everything else keeps its own.
+FAST_KNOCKS = """
+(() => {
+  const si = window.setInterval;
+  window.setInterval = function (fn, ms) {
+    return si.call(window, fn, ms === 30000 ? 400 : ms, ...[].slice.call(arguments, 2));
+  };
+})();
+"""
+
+
+def test_a_rider_who_gets_a_crew_mid_visit_gets_the_dock_badge_without_a_reload(browser, world):
+    """`dockHasCrew` was learned once, on load, and the poll that could have changed it never
+    ran while it was false. A rider who signed in and made a crew in the same visit had a
+    dock that never polled for their crew's news until they reloaded the page."""
+    from database import SessionLocal
+    from services import pairing
+
+    db = SessionLocal()
+    try:
+        if db.get(models.Rider, "brw-late") is None:
+            db.add(models.Rider(store_id="brw-late", display_name="brw-late",
+                                platform="google_play", flag="NO"))
+            db.commit()
+            db.add(models.Trip(trip_uuid="brw-seed-late", rider_store_id="brw-late",
+                               distance_km=5.0, validation_status="validated",
+                               start_utc=models.utcnow() - timedelta(days=2),
+                               end_utc=models.utcnow() - timedelta(days=2)))
+            db.commit()
+        ctx = browser.new_context(viewport={"width": 1280, "height": 820})
+        ctx.add_init_script(FAST_KNOCKS)
+        pg = ctx.new_page()
+        pg.goto(world["base"], wait_until="domcontentloaded")
+        pg.wait_for_function("() => window.EUCMap && window.EUCCrews", timeout=30000)
+        pg.wait_for_timeout(1500)                 # primeDock has answered: no crew
+        # Signed in and in a crew, without a reload: the pass lands in this context's jar.
+        p = pairing.start(db, purpose="rider")
+        pairing.confirm(db, p["code"], "brw-late")
+        ctx.request.get(f"{world['base']}/api/v1/pair/poll?token={p['token']}")
+        if crews.membership(db, "brw-late") is None:
+            crews.create(db, "brw-late", "Late Crew", "", join_policy="open")
+        _open_panel(pg)
+        pg.wait_for_selector("details.crewmine-wrap", state="attached", timeout=20000)
+        pg.evaluate("() => document.getElementById('pclose') && document.getElementById('pclose').click()")
+        pg.wait_for_timeout(500)
+        seen = []
+        pg.on("request", lambda r: seen.append(r.url) if "/api/v1/crews/me" in r.url else None)
+        pg.wait_for_timeout(2500)
+        assert seen, "the dock never polled for the crew the rider made in this visit"
+        ctx.close()
+    finally:
+        db.close()
+
+
+def test_opening_another_panel_stops_the_pairing_poll_even_with_the_overlay_off(browser, world):
+    """`hide()` returned at once when the territory was not drawn, so turning the crew
+    squares off in the gear and then opening Riders left the sign-in code polling every two
+    seconds behind a panel nobody could see."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 820})
+    pg = ctx.new_page()
+    try:
+        pg.goto(world["base"], wait_until="domcontentloaded")
+        _open_panel(pg)
+        pg.wait_for_function("() => { const c = document.getElementById('crewcode');"
+                             " return c && /[A-Z0-9]{4,}/.test(c.textContent); }", timeout=20000)
+        pg.evaluate("() => window.EUCCrews.setOverlay(false)")
+        pg.click(".dock button[data-p=riders]")
+        pg.wait_for_timeout(500)
+        polls = []
+        pg.on("request", lambda r: polls.append(r.url) if "/pair/poll" in r.url else None)
+        pg.wait_for_timeout(4500)
+        assert not polls, f"{len(polls)} pairing polls after the crews panel was replaced"
+    finally:
+        ctx.close()
+
+
+def _ready_page(browser, world):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 820})
+    pg = ctx.new_page()
+    pg.goto(world["base"], wait_until="domcontentloaded")
+    pg.wait_for_function("() => window.EUCMap && document.querySelector('.dock button[data-p=riders]')",
+                         timeout=30000)
+    return ctx, pg
+
+
+def test_a_slow_board_does_not_overwrite_the_tab_picked_after_it(browser, world):
+    """Two tabs pressed in a row: the first board's answer arrived last and painted itself
+    under the second tab's highlight, because nothing said which answer was still wanted."""
+    ctx, pg = _ready_page(browser, world)
+    try:
+        pg.click(".dock button[data-p=riders]")
+        pg.wait_for_selector("#pbody .tab", timeout=20000)
+        keys = pg.eval_on_selector_all("#pbody .tab:not(.on)", "els => els.map(e => e.dataset.b)")
+        slow, fast = keys[0], keys[1]
+
+        held = []
+        pg.route(f"**/leaderboards/{slow}?*", lambda r: held.append(r))
+        pg.click(f'#pbody .tab[data-b="{slow}"]')
+        pg.click(f'#pbody .tab[data-b="{fast}"]')
+        pg.wait_for_timeout(1500)                 # the fast board has painted
+        assert held, "the slow board was never asked for"
+        held[0].continue_()                       # and now the slow one answers, last
+        pg.wait_for_timeout(1500)
+        same = pg.evaluate("""() => {
+          const on = document.querySelector('#pbody .tab.on'), d = document.createElement('div');
+          d.innerHTML = on.dataset.tip || '';
+          return { on: on.dataset.b, cap: document.getElementById('tabcap').textContent.trim(),
+                   want: d.textContent.trim() };
+        }""")
+        assert same["on"] == fast, same
+        assert same["cap"] == same["want"], f"the slow board painted over the one picked: {same}"
+    finally:
+        ctx.close()
+
+
+def test_a_slow_section_does_not_replace_the_one_opened_after_it(browser, world):
+    """Countries pressed, then Wheels: the countries answer came back last and took the panel
+    from under the reader."""
+    ctx, pg = _ready_page(browser, world)
+    try:
+        held = []
+        pg.route("**/groups/country*", lambda r: held.append(r))
+        pg.evaluate("() => document.querySelector('.dock button[data-p=countries]').click()")
+        pg.wait_for_timeout(300)
+        pg.evaluate("() => document.querySelector('.dock button[data-p=wheels]').click()")
+        pg.wait_for_function("() => document.getElementById('panel').dataset.sec === 'wheels'",
+                             timeout=10000)
+        assert held, "countries was never asked for"
+        held[0].continue_()
+        pg.wait_for_timeout(1500)
+        sec = pg.evaluate("() => document.getElementById('panel').dataset.sec")
+        assert sec == "wheels", f"the panel is showing {sec!r}, not the section opened last"
+    finally:
+        ctx.close()
+
+
+def test_the_rows_that_fly_somewhere_answer_the_keyboard(browser, world):
+    """Records, podium cards and board rows, and the champion card's lines, were mouse-only:
+    a click handler on a div, so Tab never reached them and Enter did nothing."""
+    ctx, pg = _ready_page(browser, world)
+    try:
+        pg.evaluate("() => { window.__flew = 0; window.flyToRider = () => { window.__flew++; }; }")
+        pg.wait_for_function("() => document.querySelectorAll('#champ .cline').length > 0",
+                             timeout=30000)
+        bad = pg.evaluate("""() => [...document.querySelectorAll('#champ .cline[data-sid], #champ .cline[data-crew]')]
+            .filter(el => el.tabIndex !== 0 || el.getAttribute('role') !== 'button')
+            .map(el => el.textContent.trim().slice(0, 30))""")
+        assert not bad, f"champion lines with no keyboard access: {bad}"
+
+        pg.click(".dock button[data-p=riders]")
+        pg.wait_for_selector("#pbody .tab", timeout=20000)
+        # The panel opens on a random board, and a board this world has no entries for draws
+        # nothing to press: walk the tabs until one has rows.
+        for k in pg.eval_on_selector_all("#pbody .tab", "els => els.map(e => e.dataset.b)"):
+            pg.click(f'#pbody .tab[data-b="{k}"]')
+            try:
+                pg.wait_for_selector("#lb [data-i]", state="attached", timeout=2500)
+                break
+            except Exception:
+                continue
+        rows = pg.evaluate("""() => [...document.querySelectorAll('#lb [data-i]')]
+            .map(el => [el.tabIndex, el.getAttribute('role')])""")
+        assert rows and all(r == [0, "button"] for r in rows), rows
+        pg.focus("#lb [data-i]")
+        pg.keyboard.press(" ")
+        assert pg.evaluate("() => window.__flew") == 1, "Space on a podium card did not fly to it"
+
+        # Records are bound by the same helper; this world may hold none worth a record.
+        pg.click(".dock button[data-p=records]")
+        pg.wait_for_selector("#pbody .recs", state="attached", timeout=20000)
+        if pg.query_selector("#pbody .rec.sel"):
+            rec = pg.evaluate("""() => { const el = document.querySelector('#pbody .rec.sel');
+                return { tab: el.tabIndex, role: el.getAttribute('role') }; }""")
+            assert rec == {"tab": 0, "role": "button"}, rec
+            pg.focus("#pbody .rec.sel")
+            pg.keyboard.press("Enter")
+            assert pg.evaluate("() => window.__flew") == 2, "Enter on a record did not fly to it"
+    finally:
+        ctx.close()
