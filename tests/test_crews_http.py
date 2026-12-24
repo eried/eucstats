@@ -813,6 +813,13 @@ def test_the_panel_costs_the_same_number_of_queries_whatever_the_crew_holds(clie
         from database import engine
         seen = []
         def before(conn, cur, statement, params, ctx, many):
+            # The app's background loops (territory freshness, retention, the recap) share
+            # this engine and can fire mid-request on a loaded machine: those are not the
+            # panel's statements, and counting them made this fail only in a full run.
+            import traceback
+            if any(f.name in ("_territory_fresh_once", "_retention_once", "run_daily_if_due")
+                   for f in traceback.extract_stack()):
+                return
             seen.append(statement)
         event.listen(engine, "before_cursor_execute", before)
         try:
