@@ -36,6 +36,11 @@ pair_router = APIRouter(tags=["crews"])
 # The numbers live in the admin rate-limit settings alongside the upload limits.
 
 
+def _txt(v) -> str:
+    """Text from a JSON body, or "". A number or a list where text belongs raised a 500."""
+    return v if isinstance(v, str) else ""
+
+
 def _ip(request: Request) -> str:
     from services.ratelimit import client_ip
     return client_ip(request)
@@ -80,7 +85,7 @@ def _handle(db: Session, store_id: str) -> str:
 
 def _by_handle(db: Session, handle: str) -> str:
     """Back the other way, for a route acting on somebody the panel named."""
-    h = (handle or "").strip()
+    h = _txt(handle).strip()
     if not h:
         return ""
     r = db.query(Rider).filter(Rider.public_id == h).first()
@@ -182,7 +187,8 @@ def pair_start(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/pair/poll")
-def pair_poll(token: str, response: Response, db: Session = Depends(get_db)):
+def pair_poll(token: str, response: Response, request: Request,
+              db: Session = Depends(get_db)):
     """The browser waits here. On success the session lands in an HttpOnly cookie."""
     _gate(db)
     # Read before `poll` is allowed to consume it. Refusing an admin pass afterwards closed
@@ -213,8 +219,12 @@ def pair_poll(token: str, response: Response, db: Session = Depends(get_db)):
                             if k not in ("session", "store_id")})
         # HttpOnly so no script on the page can read it; Lax so a link from elsewhere still
         # arrives signed in but a cross-site form post does not act as the rider
+        # Secure on https (nginx says so in X-Forwarded-Proto), so one plain-http request
+        # to the domain cannot carry the session in clear. Local http dev still works.
+        https = (request.headers.get("x-forwarded-proto") == "https"
+                 or request.url.scheme == "https")
         out.set_cookie(pairing.COOKIE, res["session"], httponly=True, samesite="lax",
-                       max_age=int(pairing.SESSION_TTL.total_seconds()), path="/")
+                       secure=https, max_age=int(pairing.SESSION_TTL.total_seconds()), path="/")
         return out
     return res
 
@@ -232,7 +242,7 @@ def _gate_unless_admin(db, code: str) -> None:
     code that never existed -- is gated exactly as before, so this is not a way to ask whether
     the endpoint is alive while the mode is off.
     """
-    pt = db.query(PairToken).filter(PairToken.code == (code or "").strip().upper()).first()
+    pt = db.query(PairToken).filter(PairToken.code == _txt(code).strip().upper()).first()
     if pt is not None and pt.purpose in ("admin", "game"):
         return
     _gate(db)
@@ -255,9 +265,9 @@ def pair_describe(code: str, request: Request, db: Session = Depends(get_db)):
 @router.post("/pair/confirm")
 def pair_confirm(payload: dict, request: Request, db: Session = Depends(get_db)):
     """The app's side of the handshake: this code belongs to this rider."""
-    code = (payload.get("code") or "").strip().upper()
+    code = _txt(payload.get("code")).strip().upper()
     _gate_unless_admin(db, code)
-    store_id = (payload.get("store_id") or "").strip()
+    store_id = _txt(payload.get("store_id")).strip()
     if not code or not store_id:
         raise HTTPException(400, "code and store_id are required")
     rl = settings.get_rate_limits(db)
@@ -690,7 +700,7 @@ def notice_seen(payload: dict, request: Request, db: Session = Depends(get_db)):
     `crews.last_answer` for the measurement.
     """
     ws = _require_session(request, db)
-    kind = (payload.get("kind") or "").strip()
+    kind = _txt(payload.get("kind")).strip()
     if kind not in crews.NOTICE_STATUS:
         raise HTTPException(400, "bad_kind")
     return {"ok": True, "spent": crews.mark_notice_seen(db, ws.store_id, kind)}
@@ -975,7 +985,7 @@ def set_member_role(slug: str, payload: dict, request: Request, db: Session = De
     try:
         crews.set_role(db, ws.store_id, clan.clan_id,
                        _by_handle(db, payload.get("store_id")),
-                       (payload.get("role") or "").strip())
+                       _txt(payload.get("role")).strip())
     except crews.CrewError as e:
         raise _err(e)
     return {"ok": True}
@@ -1065,7 +1075,7 @@ def edit_crew(slug: str, payload: dict, request: Request, db: Session = Depends(
         clan.name = name
         # the slug is NOT regenerated: links to a crew should not rot because it renamed
     if "description" in payload:
-        clan.description = (payload["description"] or "").strip()[:280]
+        clan.description = _txt(payload["description"]).strip()[:280]
     if "join_policy" in payload and payload["join_policy"] in crews.JOIN_POLICIES:
         clan.join_policy = payload["join_policy"]
     for field in ("colour", "pattern"):

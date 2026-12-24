@@ -565,7 +565,7 @@ def join(db, store_id: str, clan_id: str, invite_code: str | None = None) -> Cla
     if clan.join_policy == "open":
         status = "active"
     elif clan.join_policy == "invite":
-        if (invite_code or "").strip().upper() != (clan.invite_code or ""):
+        if (invite_code if isinstance(invite_code, str) else "").strip().upper() != (clan.invite_code or ""):
             raise CrewError("bad_invite", "That invite code is not right.")
         status = "active"
     else:

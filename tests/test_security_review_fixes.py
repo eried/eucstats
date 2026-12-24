@@ -114,3 +114,24 @@ def test_pair_describe_is_rate_limited(db):
     with TestClient(app) as c:
         codes = [c.get("/api/v1/pair/describe?code=ZZZZZZ").status_code for _ in range(80)]
     assert 429 in codes, sorted(set(codes))
+
+
+def test_a_number_where_text_belongs_is_a_400_not_a_500(db):
+    with TestClient(app, raise_server_exceptions=False) as c:
+        r = c.post("/api/v1/pair/confirm", json={"code": 123456, "store_id": 42})
+    assert r.status_code < 500, r.status_code
+
+
+def test_the_crew_cookie_is_secure_behind_https(db):
+    from services import pairing, settings
+    settings.set_crews(db, enabled=True, zoom=14, window_days=90, seed=2, cooldown_days=0,
+                       max_members=0, opacity=0.55, creation_open=True)
+    p = pairing.start(db, purpose="rider")
+    db.add(__import__("models").Rider(store_id="cookie1", display_name="Cookie", platform="google_play"))
+    db.commit()
+    pairing.confirm(db, p["code"], "cookie1")
+    with TestClient(app) as c:
+        r = c.get(f"/api/v1/pair/poll?token={p['token']}", headers={"x-forwarded-proto": "https"},
+                  follow_redirects=False)
+    sc = r.headers.get("set-cookie", "")
+    assert pairing.COOKIE in sc and "secure" in sc.lower(), sc
