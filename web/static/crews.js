@@ -3433,8 +3433,9 @@
     var code = document.getElementById("crewcode");
     // Not dots. Six middot characters where a code goes read as LOADING, and the spinner
     // inside the QR frame kept spinning forever behind them, so a refusal -- an expired code
-    // or a spent rate limit -- was dressed as a wait. An em dash is a state, not a promise.
-    if (code) { code.textContent = "—"; code.classList.add("dead"); }
+    // or a spent rate limit -- was dressed as a wait. A cross is a state, not a promise, and
+    // not the em dash it used to be, which riders are never shown.
+    if (code) { code.textContent = "✕"; code.classList.add("dead"); }
     // The spinner too: it is inside `#crewqr` and nothing ever stopped it.
     var spin = document.querySelector("#crewqr .spin");
     if (spin && spin.parentNode) spin.parentNode.removeChild(spin);
