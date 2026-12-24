@@ -11,19 +11,25 @@ import time
 from collections import defaultdict, deque
 
 _hits: dict[str, deque] = defaultdict(deque)
+_window: dict[str, float] = {}       # each key's own window, so a sweep keeps it whole
 _lock = threading.Lock()
 _calls = 0
 
 
-def _sweep(now: float, window_s: float) -> None:
-    """Drop keys whose events have all expired — keeps the dict bounded to active keys."""
-    cutoff = now - window_s
+def _sweep(now: float) -> None:
+    """Drop keys whose events have all expired — keeps the dict bounded to active keys.
+
+    Each key by its OWN window. Sweeping with the caller's window let a 60 s limiter that
+    happened to run the sweep empty every hourly limit, so pairing guesses at 20 an hour
+    became 20 a minute for anyone who also hammered the push endpoint."""
     for k in list(_hits.keys()):
         dq = _hits[k]
+        cutoff = now - _window.get(k, 3600.0)
         while dq and dq[0] < cutoff:
             dq.popleft()
         if not dq:
             del _hits[k]
+            _window.pop(k, None)
 
 
 def hit(key: str, limit: int, window_s: float = 3600.0) -> bool:
@@ -38,8 +44,9 @@ def hit(key: str, limit: int, window_s: float = 3600.0) -> bool:
     with _lock:
         _calls += 1
         if _calls % 500 == 0:           # periodic GC of quiet keys (bounds memory)
-            _sweep(now, window_s)
+            _sweep(now)
         dq = _hits[key]
+        _window[key] = max(window_s, _window.get(key, 0.0))
         while dq and dq[0] < cutoff:
             dq.popleft()
         if len(dq) >= limit:
@@ -73,3 +80,16 @@ def clear() -> None:
     """Wipe all counters (used by tests for isolation)."""
     with _lock:
         _hits.clear()
+
+
+def client_ip(request) -> str:
+    """The address nginx saw. It sets X-Real-IP from the socket and APPENDS that address to
+    X-Forwarded-For, so the first X-Forwarded-For entry is whatever the client wrote there, and
+    keying limits on it let anyone reset their own by changing one header."""
+    real = request.headers.get("x-real-ip")
+    if real:
+        return real.strip()
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        return xff.split(",")[-1].strip()
+    return request.client.host if request.client else "?"

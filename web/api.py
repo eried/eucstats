@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 import config
 from database import get_db
 from services import health, ratelimit, sandbox, settings, stats
-from services.identity import (ChangeNotAllowed, IdentityService, InvalidName,
+from services.identity import (ChangeNotAllowed, IdentityService, InvalidAvatar, InvalidName,
                                clean_display_name, name_taken)
 from services.ingest import IngestError, IngestService
 
@@ -24,11 +24,8 @@ router = APIRouter(prefix="/api/v1", tags=["api"])
 
 
 def _client_ip(request: Request) -> str:
-    """Real client IP behind nginx (X-Forwarded-For first hop, else X-Real-IP)."""
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+    from services.ratelimit import client_ip
+    return client_ip(request)
 
 
 # --- riders / profile ---
@@ -75,8 +72,12 @@ def register_rider(payload: dict, request: Request, background_tasks: Background
             avatar = base64.b64decode(payload["avatar_png_base64"])
         except Exception:
             raise HTTPException(400, "avatar_png_base64 is not valid base64")
-    svc.register(store, payload.get("platform", "google_play"), name,
-                 _clean_flag(payload.get("flag")), avatar, bool(payload.get("consent_public", True)))
+    try:
+        svc.register(store, payload.get("platform", "google_play"), name,
+                     _clean_flag(payload.get("flag")), avatar,
+                     bool(payload.get("consent_public", True)))
+    except InvalidAvatar as e:
+        raise HTTPException(422, str(e))
     if is_new:                                   # announce the join to Telegram (best-effort, off by default)
         from services import telegram
         background_tasks.add_task(telegram.notify_new_rider, store)
@@ -142,6 +143,8 @@ def patch_rider(store_id: str, payload: dict, db: Session = Depends(get_db)):
             svc.update(store_id, field, value)
     except ChangeNotAllowed as e:
         raise HTTPException(429, str(e))
+    except InvalidAvatar as e:
+        raise HTTPException(422, str(e))
     except KeyError:
         raise HTTPException(404, "rider not found")
     p = svc.get_profile(store_id)
@@ -210,7 +213,7 @@ def leaderboard(board: str, request: Request, limit: int = 50, db: Session = Dep
     fn = stats.BOARDS.get(board)
     if fn is None:
         raise HTTPException(404, f"unknown board: {board}")
-    n = min(limit, 200)
+    n = max(1, min(limit, 200))          # SQLite reads LIMIT -1 as no limit at all
     if board == "speed":                        # the only board that can carry incognito rows
         return {"board": board, "entries": fn(db, n, reveal=_admin_session(request))}
     return {"board": board, "entries": fn(db, n)}

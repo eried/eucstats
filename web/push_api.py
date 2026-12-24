@@ -20,10 +20,8 @@ MAX_ENDPOINT = 1024
 
 
 def _ip(request: Request) -> str:
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+    from services.ratelimit import client_ip
+    return client_ip(request)
 
 
 def _limit(request: Request) -> None:

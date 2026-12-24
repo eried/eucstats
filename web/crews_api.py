@@ -37,10 +37,8 @@ pair_router = APIRouter(tags=["crews"])
 
 
 def _ip(request: Request) -> str:
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+    from services.ratelimit import client_ip
+    return client_ip(request)
 
 
 def _origin(request: Request) -> str:
@@ -709,7 +707,7 @@ def list_crews(db: Session = Depends(get_db), q: str = "", limit: int = 60):
     # within seconds of each other by somebody deciding who to join, and they used to be
     # sorted by different rules -- biggest patch here, weighted score on the champions card.
     rows = (query.options(defer(Clan.logo_png))
-            .order_by(*crews.standing_order_by()).limit(min(limit, 100)).all())
+            .order_by(*crews.standing_order_by()).limit(max(1, min(limit, 100))).all())
     counts = _member_counts(db)
     # The cap, so a full crew's row can say so rather than letting somebody tap Join and be
     # told afterwards. 0 means no cap.

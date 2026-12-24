@@ -90,10 +90,31 @@ class ChangeNotAllowed(Exception):
         self.allowed_after = allowed_after
 
 
+class InvalidAvatar(ValueError):
+    pass
+
+
+AVATAR_MAX_BYTES = 4 * 1024 * 1024
+AVATAR_MAX_SIDE = 4096
+
+
 def process_avatar(raw: bytes, px: int | None = None) -> bytes:
-    """Re-encode any image to a px*px PNG. Re-encoding drops EXIF/GPS metadata."""
+    """Re-encode any image to a px*px PNG. Re-encoding drops EXIF/GPS metadata.
+
+    The size is read from the header before anything is decoded: a 90 KB PNG can say
+    9400 x 9400 and take 350 MB once converted, and the server has one worker."""
     px = px or config.AVATAR_PX
-    im = Image.open(BytesIO(raw)).convert("RGBA").resize((px, px))
+    if len(raw) > AVATAR_MAX_BYTES:
+        raise InvalidAvatar("avatar too large")
+    try:
+        im = Image.open(BytesIO(raw))
+        if max(im.size) > AVATAR_MAX_SIDE:
+            raise InvalidAvatar("avatar dimensions too large")
+        im = im.convert("RGBA").resize((px, px))
+    except InvalidAvatar:
+        raise
+    except Exception:
+        raise InvalidAvatar("avatar is not an image")
     out = BytesIO()
     im.save(out, format="PNG")
     return out.getvalue()
