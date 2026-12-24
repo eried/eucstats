@@ -129,6 +129,10 @@ class IdentityService:
             "display_name": r.display_name,
             "flag": r.flag,
             "has_avatar": r.avatar_png is not None,
+            # Address the picture by the public handle. The store_id is all it takes to change
+            # or delete this profile, so it must not travel to other riders inside a URL.
+            "public_id": r.public_id,
+            "avatar_url": f"/api/v1/riders/{r.public_id}/avatar" if r.public_id else None,
             "consent_public": r.consent_public,
             "banned": settings.is_banned(self.db, store_id),       # show a suspension notice on load
             "ban_reason": settings.ban_reason(self.db, store_id),   # human-readable; null when not banned

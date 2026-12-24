@@ -64,3 +64,14 @@ def test_an_ordinary_flag_still_draws():
     assert 'src="https://flagcdn.com/24x18/se.png"' in flag
     _, region = _render({"id": "r3", "name": "Scot", "flag": "gb-sct"})
     assert "gb-sct.png" in region
+
+
+def test_the_profile_gives_a_picture_address_without_the_store_id(db):
+    """The app put /riders/<store_id>/avatar into group rides, and the store_id is all it
+    takes to change or delete a profile. The profile now names a public address to use."""
+    with TestClient(app) as client:
+        client.post("/api/v1/riders", json={"store_id": "pic_sid_1", "display_name": "Picture"})
+        p = client.get("/api/v1/riders/pic_sid_1").json()
+    assert p["public_id"] and p["public_id"] != "pic_sid_1"
+    assert p["avatar_url"] == f"/api/v1/riders/{p['public_id']}/avatar"
+    assert "pic_sid_1" not in p["avatar_url"]
