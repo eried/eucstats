@@ -183,10 +183,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="eucstats", lifespan=lifespan)
 
+from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 from starlette.middleware.gzip import GZipMiddleware  # noqa: E402
 from starlette.middleware.sessions import SessionMiddleware  # noqa: E402
 from web.api import router as api_router  # noqa: E402
 from web.crews_api import router as crews_router, pair_router  # noqa: E402
+from web.game_api import router as game_router  # noqa: E402
 from web.push_api import router as push_router  # noqa: E402
 from web.admin import admin_router, _get_session_secret  # noqa: E402
 from web.admin_crews import crews_admin_router  # noqa: E402
@@ -216,6 +218,19 @@ class SelectiveGZip(GZipMiddleware):
         await super().__call__(scope, receive, send)
 
 
+class GameCORS(CORSMiddleware):
+    """Pages on other sites may call the game's endpoints, and only those. No credentials: the
+    browser never sends a cookie along, so there is no session here to ride on."""
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("path", "").startswith("/api/v1/game/"):
+            await super().__call__(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(GameCORS, allow_origins=["*"], allow_methods=["GET", "POST"],
+                   allow_headers=["authorization", "content-type"], max_age=86400)
 app.add_middleware(SelectiveGZip, minimum_size=1024)
 app.add_middleware(SessionMiddleware, secret_key=_get_session_secret())
 from services.httpstats import HttpStatsMiddleware  # noqa: E402
@@ -239,6 +254,7 @@ app.mount("/static", _CachedStatic(directory=str(config.BASE_DIR / "web" / "stat
 app.include_router(api_router)
 app.include_router(crews_router)
 app.include_router(push_router)
+app.include_router(game_router)
 app.include_router(pair_router)
 app.include_router(crews_admin_router)   # before admin_router: more specific prefix
 app.include_router(admin_router)

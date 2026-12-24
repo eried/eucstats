@@ -195,6 +195,9 @@ def pair_poll(token: str, response: Response, db: Session = Depends(get_db)):
     if peek is not None and peek.purpose == "admin":
         raise _perr(410, pairing.PairError(
             "wrong_screen", "That code is for the admin screen, not this one."))
+    if peek is not None and peek.purpose == "game":
+        raise _perr(410, pairing.PairError(
+            "wrong_screen", "That code is for the game, not this screen."))
     try:
         res = pairing.poll(db, token)
     except pairing.PairError as e:
@@ -226,12 +229,13 @@ def _gate_unless_admin(db, code: str) -> None:
     that is the only way to turn crews back on.
 
     An admin code grants `admin_console` and never `crew_membership`, so letting it through is
-    not letting the rider feature through. Anything else -- a rider code, an expired code, a
+    not letting the rider feature through. The same goes for a code from the game, which is
+    not a crews feature at all. Anything else -- a rider code, an expired code, a
     code that never existed -- is gated exactly as before, so this is not a way to ask whether
     the endpoint is alive while the mode is off.
     """
     pt = db.query(PairToken).filter(PairToken.code == (code or "").strip().upper()).first()
-    if pt is not None and pt.purpose == "admin":
+    if pt is not None and pt.purpose in ("admin", "game"):
         return
     _gate(db)
 

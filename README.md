@@ -22,6 +22,7 @@ Public **GRATIS** leaderboards and a world heatmap for electric unicycle riders,
 - The flag next to your name is the one **you picked**, not reverse-geocoded from GPS
 - You can opt out of public stats entirely, or delete everything
 - **Crews is the one exception, and it is opt-in.** If you join a crew, the squares you ride are painted in your crew's colour and your name is on the crew's roster
+- **[EUC Game](https://eucgame.ried.no)**, the browser game, is opt-in too. If you sign in there with your Crew Pass, your best laps are shown with your name. They have nothing to do with your real rides
 - We keep aggregates, not details about rides
 
 ## Run it

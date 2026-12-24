@@ -344,7 +344,7 @@ class PairToken(Base):
     token = Column(String, primary_key=True)
     code = Column(String, index=True)           # the typeable 6-character form
     store_id = Column(String)                   # null until the app confirms
-    purpose = Column(String, default="rider")   # rider|admin
+    purpose = Column(String, default="rider")   # rider|admin|game
     created_at = Column(DateTime, default=utcnow)
     used_at = Column(DateTime)
 
@@ -354,9 +354,23 @@ class WebSession(Base):
     __tablename__ = "web_sessions"
     session_id = Column(String, primary_key=True)
     store_id = Column(String)
-    scope = Column(String, default="crew")      # crew|admin
+    scope = Column(String, default="crew")      # crew|admin|game
     created_at = Column(DateTime, default=utcnow)
     last_used = Column(DateTime, default=utcnow)
+
+
+class GameLap(Base):
+    """A rider's best lap in EUC Game, the browser game, on one road with one wheel.
+
+    `track` is the version of the road: when the game changes it, laps start over on a new
+    number and the old ones stay where they are. See `services/game.py`."""
+    __tablename__ = "game_laps"
+    store_id = Column(String, primary_key=True)
+    track = Column(Integer, primary_key=True)
+    wheel = Column(String, primary_key=True)    # the game's own id, such as `v14`
+    time_ms = Column(Integer, nullable=False)
+    falls = Column(Integer, default=0)
+    ridden_at = Column(DateTime, default=utcnow)
 
 
 class PushSubscription(Base):
