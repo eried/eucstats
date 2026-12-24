@@ -60,7 +60,7 @@ def purge_rider(db, store_id) -> bool:
     tracks, raw uploads, wheels, and every materialized row), then rebuild stats.
     Irreversible — unlike a rider's own account close, which keeps portal presence.
     Returns True if the rider existed."""
-    from models import (DailyDistance, MapCellRider, RawUpload, Record, Rider,
+    from models import (DailyDistance, GameLap, MapCellRider, RawUpload, Record, Rider,
                         RiderStat, TripTrack, Trip, Wheel)
     from services.aggregator import rebuild_all
     if db.get(Rider, store_id) is None:
@@ -76,6 +76,7 @@ def purge_rider(db, store_id) -> bool:
     db.query(DailyDistance).filter(DailyDistance.store_id == store_id).delete(synchronize_session=False)
     db.query(MapCellRider).filter(MapCellRider.store_id == store_id).delete(synchronize_session=False)
     db.query(Record).filter(Record.store_id == store_id).delete(synchronize_session=False)
+    db.query(GameLap).filter(GameLap.store_id == store_id).delete(synchronize_session=False)
     db.query(Rider).filter(Rider.store_id == store_id).delete(synchronize_session=False)
     db.commit()
     rebuild_all(db)                     # recompute records / map / country cleanly

@@ -40,7 +40,8 @@ Scope
 A paired session is `crew` scope: it can create, join and leave crews and act on members. It
 cannot upload a ride, rename a rider, download anything or delete an account — those stay with
 the app and the store_id it holds. `admin` scope exists too, and it is never granted by
-pairing alone: see `services/adminauth.py`.
+pairing alone: see `services/adminauth.py`. `game` scope is what EUC Game, the browser game,
+gets: it can post lap times and nothing else.
 """
 from __future__ import annotations
 
@@ -95,6 +96,11 @@ def start(db, purpose: str = "rider") -> dict:
 MIN_APP = "0.22.0"
 
 
+# What a pairing hands out: the scope of the session, and what the app tells the rider it is for.
+_GRANTS = {"rider": ("crew", "crew_membership"), "admin": ("admin", "admin_console"),
+           "game": ("game", "game_laps")}
+
+
 def _live(db, code: str) -> PairToken | None:
     """An unused, unexpired pairing for this code."""
     cutoff = utcnow() - CODE_TTL
@@ -117,9 +123,9 @@ def describe(db, code: str) -> dict:
     if pt is None:
         raise PairError("expired", "That code has expired. Ask for a new one.")
     age = (utcnow() - pt.created_at).total_seconds()
-    return {"purpose": pt.purpose, "scope": "admin" if pt.purpose == "admin" else "crew",
-            "expires_in": max(0, int(CODE_TTL.total_seconds() - age)),
-            "grants": ["crew_membership"] if pt.purpose == "rider" else ["admin_console"]}
+    scope, grant = _GRANTS.get(pt.purpose, _GRANTS["rider"])
+    return {"purpose": pt.purpose, "scope": scope,
+            "expires_in": max(0, int(CODE_TTL.total_seconds() - age)), "grants": [grant]}
 
 
 def confirm(db, code: str, store_id: str) -> dict:
@@ -152,9 +158,10 @@ def poll(db, token: str) -> dict:
         return {"status": "waiting", "expires_in": int(CODE_TTL.total_seconds() - age)}
     if not pt.store_id:
         raise PairError("expired", "That pairing was not completed.")
+    scope = _GRANTS.get(pt.purpose, _GRANTS["rider"])[0]
     existing = (db.query(WebSession)
                 .filter(WebSession.store_id == pt.store_id,
-                        WebSession.scope == "crew").first())
+                        WebSession.scope == scope).first())
     if pt.purpose == "admin":
         # Pairing proves possession of the phone; it is only ever one of the two admin
         # factors. Consumed here like any other: the admin branch used to return before the
@@ -166,10 +173,11 @@ def poll(db, token: str) -> dict:
         db.commit()
         return {"status": "paired", "store_id": store, "scope": "admin"}
     sid = secrets.token_urlsafe(32)
-    db.add(WebSession(session_id=sid, store_id=pt.store_id, scope="crew"))
+    store = pt.store_id
+    db.add(WebSession(session_id=sid, store_id=store, scope=scope))
     db.delete(pt)                        # one use, and nothing left to replay
     db.commit()
-    return {"status": "paired", "session": sid, "store_id": pt.store_id, "scope": "crew",
+    return {"status": "paired", "session": sid, "store_id": store, "scope": scope,
             "reused": existing is not None}
 
 
