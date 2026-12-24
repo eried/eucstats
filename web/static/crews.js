@@ -6973,6 +6973,11 @@
       var me = res[0].ok ? res[0].body : { paired: false };
       holdNotice(me);
       ME = me;
+      // The dock's poll learns whether there is a crew from here too, not only from the
+      // load: a rider who signs in, makes or joins a crew in this visit had a dock that
+      // never polled for it until a reload.
+      dockHasCrew = !!me.crew;
+      watchKnocks();
       // The pulse layer is built before this resolves, so without re-applying the filter it
       // always took the "every crew" branch and your own ground never stood out.
       scopePulse();

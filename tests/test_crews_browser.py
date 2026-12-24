@@ -2294,6 +2294,62 @@ def test_a_name_in_best_riders_flies_to_where_that_rider_rides(rivals):
         f"the camera landed {off:.1f}km from the rider it was sent to ({seen['lat']}, "
         f"{seen['lon']}), which is further than the privacy jitter can account for")
 
+
+
+# The 30 s knock poll, at test speed. Only that one interval: everything else keeps its own.
+FAST_KNOCKS = """
+(() => {
+  const si = window.setInterval;
+  window.setInterval = function (fn, ms) {
+    return si.call(window, fn, ms === 30000 ? 400 : ms, ...[].slice.call(arguments, 2));
+  };
+})();
+"""
+
+
+def test_a_rider_who_gets_a_crew_mid_visit_gets_the_dock_badge_without_a_reload(browser, world):
+    """`dockHasCrew` was learned once, on load, and the poll that could have changed it never
+    ran while it was false. A rider who signed in and made a crew in the same visit had a
+    dock that never polled for their crew's news until they reloaded the page."""
+    from database import SessionLocal
+    from services import pairing
+
+    db = SessionLocal()
+    try:
+        if db.get(models.Rider, "brw-late") is None:
+            db.add(models.Rider(store_id="brw-late", display_name="brw-late",
+                                platform="google_play", flag="NO"))
+            db.commit()
+            db.add(models.Trip(trip_uuid="brw-seed-late", rider_store_id="brw-late",
+                               distance_km=5.0, validation_status="validated",
+                               start_utc=models.utcnow() - timedelta(days=2),
+                               end_utc=models.utcnow() - timedelta(days=2)))
+            db.commit()
+        ctx = browser.new_context(viewport={"width": 1280, "height": 820})
+        ctx.add_init_script(FAST_KNOCKS)
+        pg = ctx.new_page()
+        pg.goto(world["base"], wait_until="domcontentloaded")
+        pg.wait_for_function("() => window.EUCMap && window.EUCCrews", timeout=30000)
+        pg.wait_for_timeout(1500)                 # primeDock has answered: no crew
+        # Signed in and in a crew, without a reload: the pass lands in this context's jar.
+        p = pairing.start(db, purpose="rider")
+        pairing.confirm(db, p["code"], "brw-late")
+        ctx.request.get(f"{world['base']}/api/v1/pair/poll?token={p['token']}")
+        if crews.membership(db, "brw-late") is None:
+            crews.create(db, "brw-late", "Late Crew", "", join_policy="open")
+        _open_panel(pg)
+        pg.wait_for_selector("details.crewmine-wrap", state="attached", timeout=20000)
+        pg.evaluate("() => document.getElementById('pclose') && document.getElementById('pclose').click()")
+        pg.wait_for_timeout(500)
+        seen = []
+        pg.on("request", lambda r: seen.append(r.url) if "/api/v1/crews/me" in r.url else None)
+        pg.wait_for_timeout(2500)
+        assert seen, "the dock never polled for the crew the rider made in this visit"
+        ctx.close()
+    finally:
+        db.close()
+
+
 def test_opening_another_panel_stops_the_pairing_poll_even_with_the_overlay_off(browser, world):
     """`hide()` returned at once when the territory was not drawn, so turning the crew
     squares off in the gear and then opening Riders left the sign-in code polling every two
