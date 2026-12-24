@@ -98,3 +98,40 @@ def test_overview_flags_orphans(db):
         _auth(client)
         r = client.get("/admin")
         assert "no wheel" in r.text and "16.0 km" in r.text          # 7 + 9
+
+
+def _snapshot_fails(*a, **k):
+    from services.datasets import DatasetError
+    raise DatasetError("refusing: only 0.5 GB free (floor 3 GB)")
+
+
+def test_orphan_auto_attach_aborts_without_its_snapshot(db, monkeypatch):
+    """The snapshot is what makes the bulk attach reversible; without it, do not attach."""
+    from services import datasets
+    _seed(db)
+    monkeypatch.setattr(datasets, "save_current", _snapshot_fails)
+    with TestClient(app) as client:
+        _auth(client)
+        r = client.post("/admin/wheels/orphan-auto", follow_redirects=False)
+        assert r.status_code == 303
+        page = client.get(r.headers["location"]).text
+    db.expire_all()
+    assert db.get(models.Trip, "s-orphan").wheel_id is None
+    assert "snapshot saved" not in page
+    assert "0.5 GB free" in page
+
+
+def test_name_apply_aborts_without_its_snapshot(db, monkeypatch):
+    from services import datasets, settings
+    _seed(db)
+    settings.set_name_rules(db, [{"m_brand": "InMotion", "set_brand": "Inmotion"}])
+    monkeypatch.setattr(datasets, "save_current", _snapshot_fails)
+    with TestClient(app) as client:
+        _auth(client)
+        r = client.post("/admin/wheels/name-apply", follow_redirects=False)
+        assert r.status_code == 303
+        page = client.get(r.headers["location"]).text
+    db.expire_all()
+    assert db.get(models.Wheel, "AA:01").brand == "InMotion"
+    assert "snapshot saved" not in page
+    assert "0.5 GB free" in page

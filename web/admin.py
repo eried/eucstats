@@ -2064,12 +2064,14 @@ def wheels_name_rule_remove(request: Request, idx: int = Form(-1), db: Session =
 def wheels_name_apply(request: Request, db: Session = Depends(get_db)):
     if not _is_authenticated(request):
         return RedirectResponse("/admin", status_code=303)
-    try:                                            # safety net: snapshot before a destructive rewrite
-        from services import datasets
+    # safety net: snapshot before a destructive rewrite. No snapshot, no rewrite -- the flash
+    # promises one, and a low disk is exactly when it fails and the undo matters most.
+    try:
         datasets.save_current(datasets._timestamped("pre-namefix"),
                               note="auto backup before brand/model fixes", origin="pre-edit")
-    except Exception:
-        pass
+    except Exception as e:
+        return RedirectResponse("/admin/wheels?msg=" + quote(
+            f"nothing renamed: the safety snapshot failed ({e})"), status_code=303)
     changes = settings.apply_name_fixes(db)
     audit.log("name_fix_apply", f"{len(changes)} wheels")
     return RedirectResponse("/admin/wheels?msg=" + quote(f"renamed {len(changes)} wheel(s), snapshot saved"),
@@ -2081,11 +2083,12 @@ def wheels_orphan_auto(request: Request, db: Session = Depends(get_db)):
     if not _is_authenticated(request):
         return RedirectResponse("/admin", status_code=303)
     from services import orphans
-    try:                                   # snapshot first — a bulk attach is reversible
+    try:                                   # snapshot first: it is what makes a bulk attach reversible
         datasets.save_current(datasets._timestamped("pre-orphan-attach"),
                               note="auto backup before attaching wheel-less trips", origin="pre-edit")
-    except Exception:
-        pass
+    except Exception as e:
+        return RedirectResponse("/admin/wheels?msg=" + quote(
+            f"nothing attached: the safety snapshot failed ({e})"), status_code=303)
     done = orphans.attach_auto(db)
     audit.log("orphan_attach_auto", f"{len(done)} trips")
     return RedirectResponse("/admin/wheels?msg=" + quote(
