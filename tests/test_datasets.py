@@ -178,3 +178,17 @@ def test_prune_autos_keeps_manual_and_newest(clean):
     rows = datasets.list_datasets()["datasets"]
     assert len([d for d in rows if d["origin"] == "auto"]) == 2
     assert len([d for d in rows if d["origin"] == "manual"]) == 1   # manual never pruned
+
+
+def test_prune_autos_counts_each_origin_separately(clean):
+    """A busy afternoon of admin edits must not rotate away the daily backups: each kind of
+    automatic snapshot keeps its own newest `keep`."""
+    _seed_active_rider()
+    for i in range(3):
+        datasets.save_current(f"auto {i}", origin="auto")
+    for i in range(5):
+        datasets.save_current(f"edit {i}", origin="pre-edit")    # all newer than the dailies
+    datasets.prune_autos(keep=3)
+    rows = datasets.list_datasets()["datasets"]
+    assert len([d for d in rows if d["origin"] == "auto"]) == 3
+    assert len([d for d in rows if d["origin"] == "pre-edit"]) == 3

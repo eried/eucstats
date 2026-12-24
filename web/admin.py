@@ -1367,7 +1367,7 @@ def _datasets_html(db: Session, msg: str = "", err: str = "") -> str:
       and you can trim the pile here. Manual snapshots are never touched.</p>
       <form method=post action="/admin/datasets/prune" class=inline
             onsubmit="return confirm('Delete automatic backups beyond the newest kept count?')">
-        <label>Keep newest <input type=number name=keep min=0 max=100 value="10" style="width:70px"></label>
+        <label>Keep newest <input type=number name=keep min=0 max=100 value="10" style="width:70px"> of each kind</label>
         <button class=danger>Clean up automatic backups</button>
       </form>
     </div>
