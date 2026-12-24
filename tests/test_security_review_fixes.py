@@ -70,3 +70,47 @@ def test_a_negative_limit_does_not_return_every_row(db):
     with TestClient(app) as c:
         r = c.get("/api/v1/leaderboards/mileage?limit=-1")
     assert r.status_code in (200, 422)
+
+
+def _fresh_admin_state(require_pairing=True):
+    import json
+
+    import config
+    if config.ADMIN_STATE_FILE.exists():
+        config.ADMIN_STATE_FILE.unlink()
+    with TestClient(app) as c:
+        c.get("/admin")
+    st = json.loads(config.ADMIN_STATE_FILE.read_text())
+    st["admin_require_pairing"] = require_pairing
+    config.ADMIN_STATE_FILE.write_text(json.dumps(st))
+    return st
+
+
+def test_wrong_totp_codes_are_limited(db):
+    import pyotp
+    ratelimit._hits.clear()
+    st = _fresh_admin_state(require_pairing=False)
+    good = pyotp.TOTP(st["totp_secret"]).now()
+    bad = "000000" if good != "000000" else "111111"
+    with TestClient(app) as c:
+        codes = [c.post("/admin/verify-totp", data={"code": bad}).status_code for _ in range(12)]
+        assert 429 in codes, codes
+        assert c.post("/admin/verify-totp", data={"code": good}).status_code == 429
+
+
+def test_the_code_alone_does_not_reveal_incognito_riders(db):
+    from web.api import _admin_session
+    _fresh_admin_state(require_pairing=True)
+
+    class R:
+        session = {"admin_auth": True, "admin_paired": False}
+    assert _admin_session(R()) is False
+    R.session = {"admin_auth": True, "admin_paired": True}
+    assert _admin_session(R()) is True
+
+
+def test_pair_describe_is_rate_limited(db):
+    ratelimit._hits.clear()
+    with TestClient(app) as c:
+        codes = [c.get("/api/v1/pair/describe?code=ZZZZZZ").status_code for _ in range(80)]
+    assert 429 in codes, sorted(set(codes))

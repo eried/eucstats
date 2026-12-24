@@ -525,6 +525,13 @@ def admin_pair_poll(token: str, request: Request, db: Session = Depends(get_db))
 
 @admin_router.post("/verify-totp")
 def verify_totp(request: Request, code: str = Form(...)):
+    # Six digits with three live at a time is guessable without a limit: 10 tries per address
+    # and 60 for everyone per 15 minutes, counted on every try so a lockout holds.
+    from services import ratelimit
+    ip = ratelimit.client_ip(request)
+    if not (ratelimit.hit(f"totp:{ip}", 10, window_s=900)
+            and ratelimit.hit("totp:*", 60, window_s=900)):
+        return HTMLResponse(_login_html("Too many tries. Wait a few minutes."), status_code=429)
     if not _verify_totp(code):
         return HTMLResponse(_login_html("Invalid code. Try again."), status_code=401)
     if not _is_enrolled():

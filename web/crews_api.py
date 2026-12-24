@@ -239,8 +239,12 @@ def _gate_unless_admin(db, code: str) -> None:
 
 
 @router.get("/pair/describe")
-def pair_describe(code: str, db: Session = Depends(get_db)):
+def pair_describe(code: str, request: Request, db: Session = Depends(get_db)):
     """What the app shows the rider before asking them to approve it."""
+    # Limited like confirm: unlimited, this answered "is this code live?" for anyone guessing.
+    rl = settings.get_rate_limits(db)
+    if not ratelimit.hit(f"pd:{_ip(request)}", max(30, rl["pair_confirm_per_ip"])):
+        _rl429(f"pd:{_ip(request)}", "pair_describe")
     _gate_unless_admin(db, code)
     try:
         return pairing.describe(db, code)

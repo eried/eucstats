@@ -203,7 +203,10 @@ def _admin_session(request: Request) -> bool:
     """A signed-in admin gets incognito entries with the identity still attached, so the
     panel's eye toggle can show either view. Everyone else never receives it at all."""
     try:
-        return bool(request.session.get("admin_auth", False))
+        # Both factors. The code alone set admin_auth, and that was enough to see who is
+        # behind every incognito entry without the phone.
+        from services import adminauth
+        return adminauth.is_authenticated(request)
     except Exception:
         return False
 
