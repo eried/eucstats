@@ -467,7 +467,11 @@ function applyI18n(){
   try{document.documentElement.lang=LANG;}catch(e){}
   /* the words just changed length, which is the other half of whether they fit */
   fitDock();}
-const cc=c=>c?`<img class="flag" src="https://flagcdn.com/24x18/${(""+c).toLowerCase()}.png" alt="${c}" loading="lazy"/>`:"";
+// Rider-supplied text goes into innerHTML all over this page, so it is escaped on the way in.
+// A name like `<svg/onload=...>` fits the 3..20 character rule, and a flag was stored as sent.
+const escH=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+// A flag is a country code (or a region such as gb-sct) and nothing else: anything else draws no flag.
+const cc=c=>c&&/^[a-z]{2}(-[a-z]{2,3})?$/i.test(""+c)?`<img class="flag" src="https://flagcdn.com/24x18/${(""+c).toLowerCase()}.png" alt="${(""+c).toUpperCase()}" loading="lazy"/>`:"";
 const _RN=(()=>{try{return new Intl.DisplayNames([navigator.language||"en"],{type:"region"});}catch(e){return null;}})();
 const cname=c=>{if(!c)return "";try{return (_RN&&_RN.of((""+c).toUpperCase()))||c;}catch(e){return c;}};
 // --- incognito riders (speed boards only) -------------------------------------------
@@ -508,7 +512,7 @@ const GLOBE_TPL='<svg class="flag anonflag" viewBox="0 0 20 15" role="img" aria-
   +'<path d="M5.7 7.5h8.6M10 3.2c1.85 2.2 1.85 6.4 0 8.6M10 3.2c-1.85 2.2-1.85 6.4 0 8.6" fill="none" stroke="#9aa6c8" stroke-width="1.1" stroke-linecap="round"/>'
   +'</svg>';
 const GLOBE=()=>GLOBE_TPL.replace("__A__",t("flag.hidden").replace(/"/g,"&quot;"));
-const anonName=e=>e.alias||e.name||"Rider";
+const anonName=e=>escH(e.alias||e.name||"Rider");
 // One character off a rider's name, for the disc that would otherwise be an empty circle.
 // A whitelist rather than an escaper: `esc` lives in crews.js's IIFE and does not exist in
 // this scope, and calling it here threw `ReferenceError` on every avatar-less rider, which
@@ -523,7 +527,7 @@ const av=(id,has,e)=>anonView(e)?`<img class="av anonav" alt="" src="${dazzle(e.
   // An initial, not an empty disc. Four of these stacked in "who rode for it" read as four
   // broken images; the same circle with a letter in it reads as four people.
   :(has===false?`<span class="av avph">${avInitial(e)}</span>`:`<img class="av" alt="" src="${API}/riders/${encodeURIComponent(id)}/avatar" onerror="this.style.visibility='hidden'"/>`);
-const rider=e=>`<span class="rider${e&&e.anon?' anonrow':''}">${av(e.id,e.has_avatar,e)}${anonView(e)?GLOBE():cc(e.flag)}<span>${anonView(e)?anonName(e):(e.name||'rider')}</span></span>`;
+const rider=e=>`<span class="rider${e&&e.anon?' anonrow':''}">${av(e.id,e.has_avatar,e)}${anonView(e)?GLOBE():cc(e.flag)}<span>${anonView(e)?anonName(e):escH(e.name||'rider')}</span></span>`;
 const CROWN='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-1.8 12H4.8L3 7Z"/></svg>';
 const FLAG='<svg class="cflag" viewBox="0 0 24 24"><path d="M5 21V3" stroke="#caa12f" stroke-width="2" fill="none" stroke-linecap="round"/><path class="cflagwave" d="M6 4h11l-2.4 3.3L17 10.6H6z" fill="#ffd24a"/></svg>'
 /* The crews deck's own mark: four held squares, which is what the mode is about. This was two
@@ -962,7 +966,7 @@ async function loadBoard(k){
   const b=BOARDS.find(x=>x.k===k),rows=(await j(`/leaderboards/${k}?limit=30`)).entries,cont=document.getElementById("lb");
   if(!cont)return;
   if(b){var ci=IC[b.k]||IC[b.ic]||'';setCap(b.tone?'<span style="color:'+b.tone+'">'+ci+'</span>':ci,bd(b));}
-  cont.innerHTML=podList(rows,{av:true,flag:e=>anonView(e)?null:e.flag,label:e=>anonView(e)?anonName(e):(e.name||'rider'),val:e=>bval(b,e[b.c]),click:true});
+  cont.innerHTML=podList(rows,{av:true,flag:e=>anonView(e)?null:e.flag,label:e=>anonView(e)?anonName(e):escH(e.name||'rider'),val:e=>bval(b,e[b.c]),click:true});
   cont.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>flyToRider(rows[+el.dataset.i]));
   fitTop3(rows,e=>[e.lon,e.lat]);
 }
@@ -995,7 +999,7 @@ function renderGroup(b,cfg){
   // they carry no distance, climb or rider stats to show anywhere else.
   const src=(b.key==="top_speed"&&GANON.length)?GROWS.concat(GANON):GROWS;
   const rows=src.filter(e=>e[b.key]!=null).slice().sort((x,y)=>b.asc?((x[b.key]||1e9)-(y[b.key]||1e9)):((y[b.key]||0)-(x[b.key]||0)));
-  cont.innerHTML=podList(rows,Object.assign({label:e=>e.name||e.country,val:e=>gval(b,e),sub:e=>ridersN(e.riders)},cfg));
+  cont.innerHTML=podList(rows,Object.assign({label:e=>escH(e.name||e.country),val:e=>gval(b,e),sub:e=>ridersN(e.riders)},cfg));
   if(cfg.click){cont.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>flyToCountry(rows[+el.dataset.i]));
     fitTop3(rows,e=>{const c=CENTROIDS[(e.country||"").toUpperCase()];return c?[c[0],c[1]]:null;});}
   if(cfg.flow) cont.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>brandFlow(rows[+el.dataset.i].name));
@@ -1012,22 +1016,22 @@ async function showGroupPanel(kind,name,title,cfg){
   pbody.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{pbody.querySelectorAll(".tab").forEach(x=>x.classList.remove("on"));t.classList.add("on");renderGroup(vis[+t.dataset.b],cfg);});
   bindTips(pbody,true);if(vis[sel])renderGroup(vis[sel],cfg);
 }
-function showCountries(){showGroupPanel("country","countries",t("title.countries"),{flag:e=>e.anon?null:e.country,label:e=>e.anon?e.name:(cname(e.country)||e.country),click:true});}
+function showCountries(){showGroupPanel("country","countries",t("title.countries"),{flag:e=>e.anon?null:e.country,label:e=>escH(e.anon?e.name:(cname(e.country)||e.country)),click:true});}
 // "1 riders" was on every country and wheel with one rider. The singular, and the 2-to-4
 // form the Slavic languages need, come from the same rule the Crews panel counts with;
 // before that script has loaded, one and many is as much as can be said.
 function ridersN(n){const C=window.EUCCrews,k=C&&C.pluralKey?C.pluralKey("u.rider1","u.riders.few","u.riders",n):(n===1?"u.rider1":"u.riders");return t(k,{n:n});}
-function showWheels(){showGroupPanel("wheel","wheels",t("title.wheels"),{icon:WHEELIC,label:e=>e.name,sub:e=>(e.brand?e.brand+" · ":"")+ridersN(e.riders||0)});}
+function showWheels(){showGroupPanel("wheel","wheels",t("title.wheels"),{icon:WHEELIC,label:e=>escH(e.name),sub:e=>(e.brand?escH(e.brand)+" · ":"")+ridersN(e.riders||0)});}
 function showBrands(){showGroupPanel("brand","brands",t("title.brands"),{iconFn:e=>brandLogo(e.name),flow:true});}
 async function showRecords(){
   const recs=orderBy((await j("/records")).filter(r=>r.value!=null&&(isAdminView()||!HIDE.records.includes(r.key))),ORDER.records,r=>r.key);
-  setPanel("records",t("title.records"),`<div class="recs">${recs.map((r,i)=>`<div class="rec sel${HIDE.records.includes(r.key)?' peek':''}" data-i="${i}" style="animation:rowin .5s both;animation-delay:${i*60}ms"><div class="recmed">${MEDAL}</div><div class="recmain"><div class="reclbl">${t("rec."+r.key)}</div><div class="recrider">${anonView(r.rider)?GLOBE():cc(r.rider.flag)}${av(r.rider.id,r.rider.has_avatar,r.rider)}<span>${anonView(r.rider)?anonName(r.rider):(r.rider.name||'rider')}</span></div></div><div class="recval">${recval(r.key,r.value)}</div></div>`).join("")||'<div class="empty">'+t("empty.norecords")+'</div>'}</div>`);
+  setPanel("records",t("title.records"),`<div class="recs">${recs.map((r,i)=>`<div class="rec sel${HIDE.records.includes(r.key)?' peek':''}" data-i="${i}" style="animation:rowin .5s both;animation-delay:${i*60}ms"><div class="recmed">${MEDAL}</div><div class="recmain"><div class="reclbl">${t("rec."+r.key)}</div><div class="recrider">${anonView(r.rider)?GLOBE():cc(r.rider.flag)}${av(r.rider.id,r.rider.has_avatar,r.rider)}<span>${anonView(r.rider)?anonName(r.rider):escH(r.rider.name||'rider')}</span></div></div><div class="recval">${recval(r.key,r.value)}</div></div>`).join("")||'<div class="empty">'+t("empty.norecords")+'</div>'}</div>`);
   pbody.querySelectorAll(".rec.sel").forEach(el=>el.onclick=()=>flyToRider(recs[+el.dataset.i].rider));
 }
 async function showTech(){
   const d=await j("/stats/versions");
   const fn=e=>`${cc(e.country)} ${cname(e.country)}`;
-  const rl=e=>`<span class="celln">${av(e.id,e.has_avatar,e)}${anonView(e)?GLOBE():cc(e.flag)}<span>${anonView(e)?anonName(e):(e.name||'rider')}</span></span>`;
+  const rl=e=>`<span class="celln">${av(e.id,e.has_avatar,e)}${anonView(e)?GLOBE():cc(e.flag)}<span>${anonView(e)?anonName(e):escH(e.name||'rider')}</span></span>`;
   const sec=(key,t,h)=>{var hid=HIDE.app.includes(key);if(hid&&!isAdminView())return "";return `<div class="vsec${hid?' peek':''}"><div class="vtitle">${t}</div>${h}</div>`;};
   const tbl=(arr,lab,val)=>`<table>${(arr||[]).slice(0,8).map((e,i)=>`<tr><td class=rk>${i+1}</td><td>${lab(e)}</td><td class=val>${val(e)}</td></tr>`).join("")||'<tr><td class=mut>'+t("empty.nodata")+'</td></tr>'}</table>`;
   const bars=(arr,lab)=>{const a=(arr||[]).slice(0,8),tot=a.reduce((s,e)=>s+(e.riders||0),0)||1;return a.length?`<div class=blist>${a.map((e,i)=>{const pct=Math.round(100*(e.riders||0)/tot);return `<div class=brow><span class=bfill style="width:${pct}%"></span><span class=brk>${i+1}</span><span class=blab>${lab(e)}</span><span class=bpct>${pct}%</span></div>`;}).join("")}</div>`:'<p class=mut>'+t("empty.nodata")+'</p>';};
@@ -1118,7 +1122,7 @@ function renderChampions(){
   const C=WC||{};
   if(!(C.day||C.week||C.month)){ch.style.display="none";return;}
   ch.style.display="block";ch.style.cursor="default";ch.onclick=null;
-  const line=(lab,c)=>c?`<div class="cline" data-sid="${c.id}"><span class="clab">${lab}</span>${cc(c.flag)}<b>${c.name||'rider'}</b><span class="cscore">${t("champ.pts",{n:Math.round(c.score)})}</span></div>`:`<div class="cline"><span class="clab">${lab}</span><span class="mut">${t("champ.norides")}</span></div>`;
+  const line=(lab,c)=>c?`<div class="cline" data-sid="${c.id}"><span class="clab">${lab}</span>${cc(c.flag)}<b>${escH(c.name||'rider')}</b><span class="cscore">${t("champ.pts",{n:Math.round(c.score)})}</span></div>`:`<div class="cline"><span class="clab">${lab}</span><span class="mut">${t("champ.norides")}</span></div>`;
   const tip=((C.formula?`<b>${C.formula}</b><br>`:"")+t("champ.tip")).replace(/"/g,"&quot;");
   // Two decks in one slot when crews are on: riders, then crews, swapping on a timer.
   //
@@ -1134,7 +1138,7 @@ function renderChampions(){
   // the first three rows of that board now, in its order and its unit, so the two screens
   // cannot disagree. `pod.1/2/3` are the same rank words the podium uses.
   const RKW=[t("pod.1"),t("pod.2"),t("pod.3")];
-  const crewLine=(lab,c)=>`<div class="cline" data-crew="${c.slug}"><span class="clab">${lab}</span><img class="cemb" alt="" src="/api/v1/crews/${encodeURIComponent(c.slug)}/emblem"/><b>${c.name}</b><span class="cscore">${t("crew.board.pts",{n:(c.score||0).toFixed(1)})}</span></div>`;
+  const crewLine=(lab,c)=>`<div class="cline" data-crew="${escH(c.slug)}"><span class="clab">${lab}</span><img class="cemb" alt="" src="/api/v1/crews/${encodeURIComponent(c.slug)}/emblem"/><b>${escH(c.name)}</b><span class="cscore">${t("crew.board.pts",{n:(c.score||0).toFixed(1)})}</span></div>`;
   const crewTop=(CC&&CC.top)||[];
   const haveCrews=crewTop.length>0;
   // The crews deck is ranked on the standing, not on the rider formula, so it cannot borrow

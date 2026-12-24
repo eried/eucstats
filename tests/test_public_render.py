@@ -43,10 +43,10 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "web" / "public.py"
 
-# The lifted region: the row helpers, from the flag through `rider`. Anchored on the first and
+# The lifted region: the row helpers, from the escaper and the flag through `rider`. Anchored on the first and
 # last declaration rather than on line numbers, so moving the block does not silently empty
 # this test — if either anchor goes, the test fails loudly instead of testing nothing.
-FIRST = "const cc=c=>c?"
+FIRST = "const escH="
 LAST_RE = re.compile(r"^const rider=.*$", re.M)
 
 # What the helpers legitimately reach outside themselves. Anything NOT in here and not declared

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import time
 
 from fastapi import (APIRouter, BackgroundTasks, Depends, File, Form, HTTPException,
@@ -73,11 +74,21 @@ def register_rider(payload: dict, request: Request, background_tasks: Background
         except Exception:
             raise HTTPException(400, "avatar_png_base64 is not valid base64")
     svc.register(store, payload.get("platform", "google_play"), name,
-                 payload.get("flag"), avatar, bool(payload.get("consent_public", True)))
+                 _clean_flag(payload.get("flag")), avatar, bool(payload.get("consent_public", True)))
     if is_new:                                   # announce the join to Telegram (best-effort, off by default)
         from services import telegram
         background_tasks.add_task(telegram.notify_new_rider, store)
     return svc.get_profile(store)
+
+
+_FLAG = re.compile(r"[A-Za-z]{2}(-[A-Za-z]{2,3})?")
+
+
+def _clean_flag(v):
+    """A country code (or a region like gb-sct), or no flag. The page builds an <img> from it,
+    and it used to be stored as sent, so a flag could carry markup to every rider who saw it.
+    Anything else becomes no flag rather than a refusal, so an odd app build still registers."""
+    return v if isinstance(v, str) and _FLAG.fullmatch(v) else None
 
 
 @router.get("/riders/{store_id}")
@@ -110,7 +121,7 @@ def patch_rider(store_id: str, payload: dict, db: Session = Depends(get_db)):
             raise HTTPException(409, "That display name is already taken")
         changes.append(("name", nm))
     if "flag" in payload:
-        changes.append(("flag", payload["flag"]))
+        changes.append(("flag", _clean_flag(payload["flag"])))
     if "avatar_png_base64" in payload:
         try:
             changes.append(("avatar", base64.b64decode(payload["avatar_png_base64"])))
