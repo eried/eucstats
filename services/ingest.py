@@ -6,7 +6,7 @@ import gzip
 import hashlib
 import json
 import zlib
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError
 
@@ -93,13 +93,20 @@ class IngestService:
         trip_uuid = meta.get("trip_uuid")
         if not store or not trip_uuid:
             raise IngestError(400, "missing_store_id_or_trip_uuid")
+        # Both become keys and are written into logs and admin pages, so they are short strings.
+        if not (isinstance(store, str) and isinstance(trip_uuid, str)
+                and len(store) <= 128 and len(trip_uuid) <= 128):
+            raise IngestError(400, "bad_store_id_or_trip_uuid")
         if settings.is_banned(self.db, store):                       # suspended account: refuse uploads
             raise IngestError(403, "rider_banned")
         allow = settings.ingest_allow(self.db)
         if allow["enabled"] and allow["ids"] and store not in allow["ids"]:
             raise IngestError(403, "rider_not_allowlisted")
-        if self.riders.get(store) is None:
+        rider = self.riders.get(store)
+        if rider is None:
             raise IngestError(400, "rider_not_registered")
+        if rider.deleted_at is not None:                             # closed: nothing new is stored
+            raise IngestError(403, "account_closed")
 
         existing = self.trips.get(trip_uuid)
         if existing is not None:
@@ -148,6 +155,12 @@ class IngestService:
         # prefer the app's authoritative UTC start/end (the CSV Date is local, no TZ)
         m_start = _parse_iso(meta.get("start_utc")) or _naive(sm.start_utc)
         m_end = _parse_iso(meta.get("end_utc")) or _naive(sm.end_utc)
+        # A start further ahead than any time zone is a clock that is wrong, not a slip between
+        # local time and UTC, and it would sit on the day/week/month boards and crew ground
+        # for as long as the date is ahead. Up to 15 hours ahead is still taken.
+        ahead = utcnow() + timedelta(hours=15)
+        if (m_start and m_start > ahead) or (m_end and m_end > ahead):
+            raise IngestError(422, "trip_in_future")
         is_mock = bool(meta.get("is_mock_location", False))
         thr = thr0                                      # admin-tunable; config defaults (fetched above)
         disabled = settings.pipeline_disabled(self.db)  # admin-switched-off rules

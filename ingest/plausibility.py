@@ -49,9 +49,18 @@ def check(samples: list[Sample], summary: TripSummary, is_mock: bool = False,
 
     # a meaningful distance with NO GPS at all is trivially faked via the odometer
     # — flag for review so it can't silently top distance boards
-    has_gps = any(s.lat is not None and s.lon is not None for s in samples)
-    if not has_gps and (summary.distance_km or 0) > unverified_dist_km:
+    # Two fixes, the same test `summarize` uses before it will check the odometer against GPS.
+    # With "any fix" here a single fix switched the GPS check off in `summarize` and this one
+    # off here too, and the odometer was credited unchecked: 4,895 km in 17 minutes validated.
+    fixes = sum(1 for s in samples if s.lat is not None and s.lon is not None)
+    if fixes < 2 and (summary.distance_km or 0) > unverified_dist_km:
         add("unverified_distance")
+
+    # Further than any wheel could go in the time the log covers.
+    span_h = max(0.0, (samples[-1].t - samples[0].t).total_seconds()) / 3600.0 if samples else 0.0
+    dist = summary.distance_km or 0
+    if dist > 1.0 and (span_h <= 0 or dist / span_h > max_kmh):
+        add("impossible_distance")
 
     # Use the REALISTIC (acceleration-corroborated) top speed and the SUSTAINED
     # g-force — not raw samples. A crash or freespin spikes speed/g for a fraction

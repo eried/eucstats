@@ -323,6 +323,8 @@ async def upload_trip(request: Request, background_tasks: BackgroundTasks,
     # flood guard: cap uploads per rider and per IP per hour (0 disables)
     rl = settings.get_rate_limits(db)
     store = meta_obj.get("store_id") or "?"
+    if not isinstance(store, str):
+        store = "?"                      # refused by the ingest below; this only keys the limits
     if not ratelimit.hit(f"tr:{store}", rl["trip_per_rider"]):
         raise HTTPException(429, "rate_limited:trip_per_rider")
     if not ratelimit.hit(f"ti:{_client_ip(request)}", rl["trip_per_ip"]):
@@ -337,7 +339,9 @@ async def upload_trip(request: Request, background_tasks: BackgroundTasks,
         # at a time, because the aggregates are read, changed and written back.
         result = await run_in_threadpool(_ingest_one, db, meta_obj, raw)
     except IngestError as e:
-        health.log_ingest(store, meta_obj.get("trip_uuid"), "error:" + e.detail,
+        tid = meta_obj.get("trip_uuid")
+        health.log_ingest(str(store)[:128], tid[:128] if isinstance(tid, str) else "?",
+                          "error:" + e.detail,
                           ms=(time.perf_counter() - t0) * 1000, size=len(raw))
         raise HTTPException(e.code, e.detail)
     health.log_ingest(store, result.get("trip_uuid"), result.get("validation_status"),

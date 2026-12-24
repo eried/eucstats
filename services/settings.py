@@ -472,6 +472,9 @@ PIPELINE_RULES = [
     ("unverified_distance", "Unverified distance (no GPS)",
      "Flag a long trip with no GPS fix at all — odometer-only distance is trivially faked.",
      ["unverified_dist_km"]),
+    ("impossible_distance", "Impossible distance",
+     "Flag when the distance over the time the log covers means an average speed above the "
+     "speed ceiling: a faked odometer, whatever the GPS says.", ["max_kmh"]),
     ("impossible_speed", "Impossible speed",
      "Flag if the realistic (acceleration-corroborated) top speed exceeds the ceiling. "
      "Momentary crash / freespin spikes are recorded as warnings, not cheats.", ["max_kmh"]),
