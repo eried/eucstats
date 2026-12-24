@@ -22,6 +22,7 @@ from models import Trip, Wheel, utcnow
 from repository.riders import RiderRepo
 from repository.trips import TripRepo
 from services.aggregator import Aggregator
+from services.localtime import local_start
 
 
 class IngestError(Exception):
@@ -218,6 +219,7 @@ class IngestService:
             trip = self.trips.insert_trip(
                 trip_uuid=trip_uuid, rider_store_id=store, wheel_id=wid,
                 start_utc=m_start, end_utc=m_end,
+                start_local=local_start(m_start, str(meta.get("tz") or tz_off)),
                 tz=str(meta.get("tz") or tz_off), tz_known=bool(meta.get("tz_known", True)),
                 distance_km=sm.distance_km, duration_s=sm.duration_s, moving_s=sm.moving_s,
                 max_speed=sm.max_speed, avg_speed=sm.avg_speed, max_gforce=sm.max_gforce,

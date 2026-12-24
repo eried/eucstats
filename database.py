@@ -43,7 +43,7 @@ def get_db():
 # columns to an existing table, so we ALTER them in idempotently (also when an
 # older dataset snapshot is swapped in). type is the SQLite column affinity.
 NEW_COLUMNS = {
-    "trips": [("max_freespin", "FLOAT"), ("max_voltage_sag", "FLOAT"),
+    "trips": [("start_local", "DATETIME"), ("max_freespin", "FLOAT"), ("max_voltage_sag", "FLOAT"),
               ("sustained_accel", "FLOAT"),
               ("max_altitude_m", "FLOAT"), ("min_altitude_m", "FLOAT"),
               ("max_temp", "FLOAT"), ("min_temp", "FLOAT"),
@@ -71,6 +71,23 @@ NEW_COLUMNS = {
                     ("best_sustained_accel", "FLOAT"), ("total_moving_s", "FLOAT"),
                     ("real_ride_count", "INTEGER")],
 }
+
+
+def backfill_start_local() -> int:
+    """Fill Trip.start_local for trips that have none. Idempotent; runs at startup. Returns
+    how many were filled, so the caller knows the daily rows need rebucketing."""
+    from models import Trip
+    from services.localtime import local_start
+    db = SessionLocal()
+    try:
+        rows = (db.query(Trip).filter(Trip.start_local.is_(None), Trip.start_utc.isnot(None))
+                .all())
+        for t in rows:
+            t.start_local = local_start(t.start_utc, t.tz)
+        db.commit()
+        return len(rows)
+    finally:
+        db.close()
 
 
 def backfill_public_ids(db_path: str | None = None) -> int:
@@ -168,4 +185,11 @@ def init_db():
     Base.metadata.create_all(bind=engine)
     ensure_schema()                           # backfill columns on pre-existing DBs
     backfill_public_ids()                     # and give every rider an opaque public handle
+    if backfill_start_local():                # local start times; first run rebuckets days
+        from services.aggregator import rebuild_all
+        db = SessionLocal()
+        try:
+            rebuild_all(db)
+        finally:
+            db.close()
     ensure_indexes()

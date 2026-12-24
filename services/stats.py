@@ -18,6 +18,11 @@ def _shown(db):
     return ~Trip.rider_store_id.in_(excl) if excl else true()
 
 
+def _local():
+    """A trip's start on the rider's own clock, for boards about time of day and weekday."""
+    return func.coalesce(Trip.start_local, Trip.start_utc)
+
+
 def _rider_loc(db, store_id: str):
     """Representative coordinate for a rider — their latest trip's start point."""
     row = (db.query(Trip.start_lat, Trip.start_lon)
@@ -272,7 +277,7 @@ def frequent_flyer(db, limit=50):
 
 
 def night_rider(db, limit=50):
-    hh = func.strftime("%H", Trip.start_utc)
+    hh = func.strftime("%H", _local())
     return _trip_count_board(db, "night_rides", limit,
                              flt=(Trip.start_utc.isnot(None)) & hh.in_(["22", "23", "00", "01", "02", "03", "04"]))
 
@@ -295,7 +300,7 @@ def battery_vampire(db, limit=50):
 
 
 def weekend_warrior(db, limit=50):
-    dow = func.strftime("%w", Trip.start_utc)  # 0=Sun .. 6=Sat
+    dow = func.strftime("%w", _local())  # 0=Sun .. 6=Sat
     sub = (db.query(Trip.rider_store_id.label("sid"), func.sum(Trip.distance_km).label("v"))
            .filter(Trip.validation_status == "validated", _shown(db), Trip.start_utc.isnot(None), dow.in_(["0", "6"]))
            .group_by(Trip.rider_store_id).subquery())
@@ -305,7 +310,7 @@ def weekend_warrior(db, limit=50):
 
 
 def early_bird(db, limit=50):
-    hh = func.strftime("%H", Trip.start_utc)
+    hh = func.strftime("%H", _local())
     return _trip_count_board(db, "morning_rides", limit,
                              flt=(Trip.start_utc.isnot(None)) & hh.in_(["05", "06", "07", "08"]))
 
@@ -335,7 +340,7 @@ def explorer(db, limit=50):
 
 
 def big_day(db, limit=50):
-    day = func.date(Trip.start_utc)
+    day = func.date(_local())
     per = (db.query(Trip.rider_store_id.label("sid"), day.label("d"), func.count(Trip.trip_uuid).label("c"))
            .filter(Trip.validation_status == "validated", _shown(db), Trip.start_utc.isnot(None))
            .group_by(Trip.rider_store_id, day).subquery())
@@ -346,7 +351,7 @@ def big_day(db, limit=50):
 
 
 def commuter(db, limit=50):
-    dow = func.strftime("%w", Trip.start_utc)  # weekdays Mon-Fri = 1..5
+    dow = func.strftime("%w", _local())  # weekdays Mon-Fri = 1..5
     sub = (db.query(Trip.rider_store_id.label("sid"), func.sum(Trip.distance_km).label("v"))
            .filter(Trip.validation_status == "validated", _shown(db), Trip.start_utc.isnot(None),
                    dow.in_(["1", "2", "3", "4", "5"]))

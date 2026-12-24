@@ -78,7 +78,8 @@ class Aggregator:
             rs.best_sustained_accel = max(rs.best_sustained_accel or 0.0, mv("sustained_accel"))
 
         if trip.start_utc:
-            self.agg.add_daily(store, trip.start_utc.date(), dist)
+            # the rider's own day, so streaks and daily boards follow their clock
+            self.agg.add_daily(store, (trip.start_local or trip.start_utc).date(), dist)
             self._recompute_streak(rs, store)
 
         if trip.country:

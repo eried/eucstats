@@ -102,6 +102,7 @@ class Trip(Base):
     start_utc = Column(DateTime, index=True)
     end_utc = Column(DateTime)
     tz = Column(String)
+    start_local = Column(DateTime)              # start on the rider's own clock (services/localtime)
     tz_known = Column(Boolean, default=True)
     distance_km = Column(Float)
     duration_s = Column(Float)
