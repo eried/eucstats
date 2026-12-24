@@ -305,3 +305,16 @@ def drain_stats() -> str | None:
 
 # The topics themselves live beside the features they belong to; importing registers them.
 from services import push_crew  # noqa: E402,F401
+
+
+MAX_DEVICES = 5
+
+
+def cap_devices(db, store_id: str, keep: int = MAX_DEVICES) -> int:
+    """At most `keep` devices per rider, newest kept. Without a cap one signed-in rider could
+    store any number of endpoints and have every crew event fan out to all of them."""
+    rows = (db.query(PushSubscription).filter(PushSubscription.store_id == store_id)
+            .order_by(PushSubscription.created_at.desc()).all())
+    for r in rows[keep:]:
+        forget(db, r.endpoint)
+    return max(0, len(rows) - keep)

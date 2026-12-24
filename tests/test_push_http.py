@@ -224,3 +224,30 @@ def test_a_second_tap_racing_the_first_is_harmless(client, db, monkeypatch):
     db.expire_all()
     rows = db.query(PushSubscription).all()
     assert len(rows) == 1 and rows[0].lang == "de"
+
+
+def test_a_subscription_to_an_unknown_push_host_is_refused(client):
+    """The server POSTs to whatever endpoint is stored, so it only stores the push services
+    browsers actually use. Anything else could point it at any host on the internet."""
+    from web import push_api
+    r = client.post("/api/v1/push/subscribe", json=_subbody(ep="https://evil.example.org/x"))
+    assert r.status_code == 422, r.text
+    if True:
+        for ep in ("https://fcm.googleapis.com/fcm/send/abc",
+                   "https://updates.push.services.mozilla.com/wpush/v2/abc",
+                   "https://web.push.apple.com/abc",
+                   "https://wns2-db5p.notify.windows.com/w/?token=abc"):
+            assert push_api._push_host_ok(ep), ep
+
+
+def test_one_rider_keeps_at_most_five_devices(db):
+    import models
+    from services import push as push_svc
+    for i in range(7):
+        db.add(models.PushSubscription(endpoint=f"https://push.example/cap{i}", p256dh="x",
+                                       auth="y", store_id="capper",
+                                       created_at=models.utcnow() + __import__("datetime").timedelta(seconds=i)))
+    db.commit()
+    push_svc.cap_devices(db, "capper")
+    left = sorted(r.endpoint for r in db.query(models.PushSubscription).filter_by(store_id="capper"))
+    assert left == [f"https://push.example/cap{i}" for i in range(2, 7)]

@@ -6,6 +6,8 @@ query string, so a device's push address never lands in an access log.
 """
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
@@ -75,6 +77,27 @@ def state(payload: dict, request: Request, db: Session = Depends(get_db)):
     return _state(db, _session(request, db), ep if isinstance(ep, str) else None)
 
 
+# The push services browsers use. The server POSTs every alert to the stored endpoint, so an
+# open list let anyone point it at any host, other services on this box included.
+PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com")
+PUSH_SUFFIXES = (".push.apple.com", ".notify.windows.com")
+_EXTRA = tuple(h.strip() for h in os.environ.get("EUCSTATS_PUSH_EXTRA_HOSTS", "").split(",")
+               if h.strip())                  # tests: their own fake push host
+
+
+def _push_host_ok(ep: str) -> bool:
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(ep)
+        port = u.port
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or port not in (None, 443) or u.username or u.password:
+        return False
+    return host in PUSH_HOSTS or host in _EXTRA or any(host.endswith(x) for x in PUSH_SUFFIXES)
+
+
 @router.post("/subscribe")
 def subscribe(payload: dict, request: Request, db: Session = Depends(get_db)):
     _limit(request)
@@ -82,6 +105,7 @@ def subscribe(payload: dict, request: Request, db: Session = Depends(get_db)):
     ep = sub.get("endpoint") if isinstance(sub, dict) else None
     keys = (sub.get("keys") or {}) if isinstance(sub, dict) else {}
     if (not isinstance(ep, str) or not ep.startswith("https://") or len(ep) > MAX_ENDPOINT
+            or not _push_host_ok(ep)
             or not _key_ok(keys.get("p256dh"), 65, b"") or not _key_ok(keys.get("auth"), 16)):
         raise HTTPException(422, '{"code": "bad_subscription"}')
     if not settings.get_push(db)["enabled"]:
@@ -118,6 +142,8 @@ def subscribe(payload: dict, request: Request, db: Session = Depends(get_db)):
     for t in wanted:
         db.add(PushTopic(endpoint=ep, topic=t))
     db.commit()
+    if row.store_id:
+        push.cap_devices(db, row.store_id)
     return _state(db, ws, ep)
 
 

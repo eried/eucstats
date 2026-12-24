@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 # Must be set BEFORE config/database/main are imported by any test.
 os.environ["EUCSTATS_DATA_DIR"] = tempfile.mkdtemp(prefix="eucstats-test-")
 os.environ.setdefault("EUCSTATS_ATTESTATION_MODE", "stub")
+os.environ.setdefault("EUCSTATS_PUSH_EXTRA_HOSTS", "push.example")   # the suite's fake push host
 
 import hashlib
 
