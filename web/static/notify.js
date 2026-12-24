@@ -138,7 +138,10 @@
 
   function html() {
     var st = view.state, sub = view.sub;
-    if (!st) return '<div class="ntf"><p class="ntfnote">' + esc(T("push.loading")) + "</p></div>";
+    // The error line is here too: a /push/state that fails while this shows had nowhere to
+    // say so, and the dialog read "Checking this device..." for ever.
+    if (!st) return '<div class="ntf"><p class="ntfnote ntfload">' + esc(T("push.loading")) + "</p>"
+      + '<p class="ntferr" role="alert" hidden></p></div>';
     var following = st.known ? st.following : [];
     var on = !!(sub && st.known && following.length);
     var h = '<div class="ntf">';
@@ -186,6 +189,8 @@
   function fail() {
     var e = body() && body().querySelector(".ntferr");
     if (e) { e.textContent = T("push.error"); e.hidden = false; }
+    var l = body() && body().querySelector(".ntfload");
+    if (l) l.remove();                          // it is not checking any more
     busy(false);
   }
 

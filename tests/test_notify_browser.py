@@ -15,7 +15,7 @@ pytest.importorskip("playwright", reason="needs the playwright package to drive 
 
 import models  # noqa: E402
 from services import crews, pairing, settings  # noqa: E402
-from test_crews_browser import _give_ground, browser, site  # noqa: E402,F401
+from test_crews_browser import EN, _give_ground, browser, site  # noqa: E402,F401
 
 IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 "
           "(KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1")
@@ -454,5 +454,24 @@ def test_a_lost_tap_that_opens_a_fresh_window_stays_on_the_lost_squares(browser,
                                           && s.y <= innerHeight), zoom: m.getZoom() };
         }""")
         assert r["inside"], r
+    finally:
+        c.close()
+
+
+def test_the_dialog_says_so_when_it_cannot_load(browser, world):  # noqa: F811
+    """A failed `/push/state` left "Loading..." on screen for ever.
+
+    `fail()` writes into the dialog's `.ntferr` line, and the loading markup had none, so the
+    failure found nothing to write into and the reader waited on a dialog that had given up.
+    """
+    c, pg = _signed(browser, world, "ntf-mem")
+    try:
+        _ready(pg)
+        pg.route("**/api/v1/push/state", lambda r: r.fulfill(status=500, body="{}"))
+        pg.wait_for_function("() => window.openModal && window.EUCNotify", timeout=20000)
+        pg.evaluate("() => window.EUCNotify.open('crew')")
+        pg.wait_for_selector("#sheetbody .ntferr:not([hidden])", timeout=10000)
+        assert pg.inner_text("#sheetbody .ntferr").strip() == EN["push.error"]
+        assert EN["push.loading"] not in pg.inner_text("#sheetbody")
     finally:
         c.close()
