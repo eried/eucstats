@@ -862,7 +862,11 @@ const DOCK=["riders","crews","countries","wheels","brands","records","tech"];
 // Clarity tag is not on the page (local, dev, tests), so it costs nothing there.
 function ctag(n){try{if(typeof window.clarity==="function")window.clarity("event",n);}catch(e){}}
 window.ctag=ctag;
+// Bumped by every panel switch and every board asked for. A fetch that finds it moved on
+// was asked for by a tab or a section the reader has already left, and paints nothing.
+let NAVSEQ=0;
 function setPanel(name,title,html){
+  NAVSEQ++;
   const prev=openPanel;
   // territory rectangles are this mode's alone — switching away puts the heatmap back
   if(name!=="crews"&&window.EUCCrews)window.EUCCrews.hide();
@@ -964,8 +968,9 @@ function showRiders(){
   bindTips(pbody,true);if(vis[sel])loadBoard(vis[sel].k);
 }
 async function loadBoard(k){
+  const my=++NAVSEQ;
   const b=BOARDS.find(x=>x.k===k),rows=(await j(`/leaderboards/${k}?limit=30`)).entries,cont=document.getElementById("lb");
-  if(!cont)return;
+  if(!cont||my!==NAVSEQ)return;
   if(b){var ci=IC[b.k]||IC[b.ic]||'';setCap(b.tone?'<span style="color:'+b.tone+'">'+ci+'</span>':ci,bd(b));}
   cont.innerHTML=podList(rows,{av:true,flag:e=>anonView(e)?null:e.flag,label:e=>anonView(e)?anonName(e):escH(e.name||'rider'),val:e=>bval(b,e[b.c]),click:true});
   cont.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>flyToRider(rows[+el.dataset.i]));
@@ -1006,7 +1011,9 @@ function renderGroup(b,cfg){
   if(cfg.flow) cont.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>brandFlow(rows[+el.dataset.i].name));
 }
 async function showGroupPanel(kind,name,title,cfg){
+  const my=++NAVSEQ;
   const _g=await j("/groups/"+kind);
+  if(my!==NAVSEQ)return;
   GROWS=_g.entries; GANON=_g.anon_speed||[];   // real speeds with no country attached
   const hid=(HIDE.groups&&HIDE.groups[name])||[];   // each section keeps its own hidden tabs
   const isH=b=>hid.includes(b.k);
@@ -1025,7 +1032,9 @@ function ridersN(n){const C=window.EUCCrews,k=C&&C.pluralKey?C.pluralKey("u.ride
 function showWheels(){showGroupPanel("wheel","wheels",t("title.wheels"),{icon:WHEELIC,label:e=>escH(e.name),sub:e=>(e.brand?escH(e.brand)+" · ":"")+ridersN(e.riders||0)});}
 function showBrands(){showGroupPanel("brand","brands",t("title.brands"),{iconFn:e=>brandLogo(e.name),flow:true});}
 async function showRecords(){
-  const recs=orderBy((await j("/records")).filter(r=>r.value!=null&&(isAdminView()||!HIDE.records.includes(r.key))),ORDER.records,r=>r.key);
+  const my=++NAVSEQ,_r=await j("/records");
+  if(my!==NAVSEQ)return;
+  const recs=orderBy(_r.filter(r=>r.value!=null&&(isAdminView()||!HIDE.records.includes(r.key))),ORDER.records,r=>r.key);
   setPanel("records",t("title.records"),`<div class="recs">${recs.map((r,i)=>`<div class="rec sel${HIDE.records.includes(r.key)?' peek':''}" data-i="${i}" style="animation:rowin .5s both;animation-delay:${i*60}ms"><div class="recmed">${MEDAL}</div><div class="recmain"><div class="reclbl">${t("rec."+r.key)}</div><div class="recrider">${anonView(r.rider)?GLOBE():cc(r.rider.flag)}${av(r.rider.id,r.rider.has_avatar,r.rider)}<span>${anonView(r.rider)?anonName(r.rider):escH(r.rider.name||'rider')}</span></div></div><div class="recval">${recval(r.key,r.value)}</div></div>`).join("")||'<div class="empty">'+t("empty.norecords")+'</div>'}</div>`);
   pbody.querySelectorAll(".rec.sel").forEach(el=>el.onclick=()=>flyToRider(recs[+el.dataset.i].rider));
 }

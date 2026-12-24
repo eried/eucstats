@@ -2370,3 +2370,63 @@ def test_opening_another_panel_stops_the_pairing_poll_even_with_the_overlay_off(
         assert not polls, f"{len(polls)} pairing polls after the crews panel was replaced"
     finally:
         ctx.close()
+
+
+def _ready_page(browser, world):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 820})
+    pg = ctx.new_page()
+    pg.goto(world["base"], wait_until="domcontentloaded")
+    pg.wait_for_function("() => window.EUCMap && document.querySelector('.dock button[data-p=riders]')",
+                         timeout=30000)
+    return ctx, pg
+
+
+def test_a_slow_board_does_not_overwrite_the_tab_picked_after_it(browser, world):
+    """Two tabs pressed in a row: the first board's answer arrived last and painted itself
+    under the second tab's highlight, because nothing said which answer was still wanted."""
+    ctx, pg = _ready_page(browser, world)
+    try:
+        pg.click(".dock button[data-p=riders]")
+        pg.wait_for_selector("#pbody .tab", timeout=20000)
+        keys = pg.eval_on_selector_all("#pbody .tab:not(.on)", "els => els.map(e => e.dataset.b)")
+        slow, fast = keys[0], keys[1]
+
+        held = []
+        pg.route(f"**/leaderboards/{slow}?*", lambda r: held.append(r))
+        pg.click(f'#pbody .tab[data-b="{slow}"]')
+        pg.click(f'#pbody .tab[data-b="{fast}"]')
+        pg.wait_for_timeout(1500)                 # the fast board has painted
+        assert held, "the slow board was never asked for"
+        held[0].continue_()                       # and now the slow one answers, last
+        pg.wait_for_timeout(1500)
+        same = pg.evaluate("""() => {
+          const on = document.querySelector('#pbody .tab.on'), d = document.createElement('div');
+          d.innerHTML = on.dataset.tip || '';
+          return { on: on.dataset.b, cap: document.getElementById('tabcap').textContent.trim(),
+                   want: d.textContent.trim() };
+        }""")
+        assert same["on"] == fast, same
+        assert same["cap"] == same["want"], f"the slow board painted over the one picked: {same}"
+    finally:
+        ctx.close()
+
+
+def test_a_slow_section_does_not_replace_the_one_opened_after_it(browser, world):
+    """Countries pressed, then Wheels: the countries answer came back last and took the panel
+    from under the reader."""
+    ctx, pg = _ready_page(browser, world)
+    try:
+        held = []
+        pg.route("**/groups/country*", lambda r: held.append(r))
+        pg.evaluate("() => document.querySelector('.dock button[data-p=countries]').click()")
+        pg.wait_for_timeout(300)
+        pg.evaluate("() => document.querySelector('.dock button[data-p=wheels]').click()")
+        pg.wait_for_function("() => document.getElementById('panel').dataset.sec === 'wheels'",
+                             timeout=10000)
+        assert held, "countries was never asked for"
+        held[0].continue_()
+        pg.wait_for_timeout(1500)
+        sec = pg.evaluate("() => document.getElementById('panel').dataset.sec")
+        assert sec == "wheels", f"the panel is showing {sec!r}, not the section opened last"
+    finally:
+        ctx.close()
