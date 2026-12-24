@@ -17,6 +17,7 @@ import html
 import json
 import logging
 import math
+import os
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -77,7 +78,11 @@ def get_config() -> dict:
 def save_config(cfg: dict) -> None:
     merged = dict(_DEFAULTS)
     merged.update(cfg)
-    _CONFIG_FILE.write_text(json.dumps(merged, indent=2), encoding="utf-8")
+    # temp file + rename: written in place, a crash mid-write left a truncated file that
+    # get_config reads as defaults, losing the token and every saved setting
+    tmp = _CONFIG_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(merged, indent=2), encoding="utf-8")
+    os.replace(tmp, _CONFIG_FILE)
 
 
 def update_config(**fields) -> dict:
@@ -723,5 +728,7 @@ def run_daily_if_due() -> None:
     finally:
         db.close()
     if text:                                      # None => silent day; still mark done
-        send_message(text, cfg)
+        ok, _ = send_message(text, cfg)
+        if not ok:
+            return                                # left due: the next tick tries again
     update_config(last_summary_date=recap_date.isoformat())

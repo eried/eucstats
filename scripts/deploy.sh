@@ -74,11 +74,16 @@ echo "deploying to $HOST:$APP"
 git log --oneline -1 | sed 's/^/  /'
 echo
 
-echo "[1/3] syncing tracked files"
-git archive HEAD | ssh "$HOST" "mkdir -p '$APP' && tar -x -C '$APP'"
+# Deps first, from the commit's own requirements.txt, and only then the files. The other
+# way round, a failed pip (network, full disk) stopped the deploy with the new code already
+# unpacked under the old process, and the next restart of any kind would boot it without
+# its dependencies. Now a failed pip leaves the box exactly as it was.
+echo "[1/3] installing deps (no cache - the droplet root fills up)"
+git show HEAD:requirements.txt | ssh "$HOST" \
+    "set -e; cd '$APP'; req=\$(mktemp); trap 'rm -f \"\$req\"' EXIT; cat > \"\$req\"; .venv/bin/pip install --quiet --no-cache-dir -r \"\$req\""
 
-echo "[2/3] installing deps (no cache - the droplet root fills up)"
-ssh "$HOST" "cd '$APP' && .venv/bin/pip install --quiet --no-cache-dir -r requirements.txt"
+echo "[2/3] syncing tracked files"
+git archive HEAD | ssh "$HOST" "mkdir -p '$APP' && tar -x -C '$APP'"
 
 echo "[3/3] clearing stale bytecode and restarting"
 ssh "$HOST" "find '$APP' -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null; systemctl restart '$SERVICE'"

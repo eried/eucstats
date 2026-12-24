@@ -70,3 +70,47 @@ def test_zero_days_still_honours_the_disk_floor(db, monkeypatch):
                                 retention_days=0, disk_floor_gb=10)
     assert n >= 1, "the disk is below the floor and nothing was evicted"
     assert db.get(models.RawUpload, "squeeze") is None
+
+
+def test_disk_pressure_spares_trips_awaiting_review(db, monkeypatch):
+    """A flagged trip's raw upload is the evidence its reviewer needs; the floor takes only
+    validated trips' raws, as the module promises."""
+    _trip_with_raw(db, "flagged-old", datetime(2026, 1, 1))     # oldest, so first in line
+    db.get(models.Trip, "flagged-old").validation_status = "flagged"
+    db.commit()
+    _trip_with_raw(db, "valid-new", datetime(2026, 6, 1))
+    monkeypatch.setattr(retention.shutil, "disk_usage",
+                        lambda p: type("U", (), {"free": 1 * (1024 ** 3)}))
+    retention.run_retention(db, now=datetime(2026, 6, 3), retention_days=0, disk_floor_gb=10)
+    assert db.get(models.RawUpload, "flagged-old") is not None
+    assert db.get(models.RawUpload, "valid-new") is None
+
+
+def test_disk_pressure_stops_when_deleting_frees_nothing(db, monkeypatch, caplog):
+    """SQLite keeps deleted pages in its own file, and on a shared box free space is mostly
+    decided by other tenants. If a batch did not raise free space the next one will not
+    either; carrying on would empty the archive for nothing."""
+    for i in range(5):
+        _trip_with_raw(db, f"r{i}", datetime(2026, 6, 1, i))
+    monkeypatch.setattr(retention, "EVICT_BATCH", 2)
+    monkeypatch.setattr(retention.shutil, "disk_usage",
+                        lambda p: type("U", (), {"free": 1 * (1024 ** 3)}))
+    import logging
+    with caplog.at_level(logging.WARNING):
+        n = retention.run_retention(db, now=datetime(2026, 6, 3),
+                                    retention_days=0, disk_floor_gb=10)
+    assert n == 2, f"evicted {n}; only one batch should go when it frees nothing"
+    assert db.query(models.RawUpload).count() == 3
+    assert any("free" in r.getMessage() for r in caplog.records)
+
+
+def test_disk_pressure_keeps_going_while_it_helps(db, monkeypatch):
+    for i in range(5):
+        _trip_with_raw(db, f"g{i}", datetime(2026, 6, 1, i))
+    monkeypatch.setattr(retention, "EVICT_BATCH", 2)
+    # each call after a batch reports a little more free space, never reaching the floor
+    free = iter(range(1, 100))
+    monkeypatch.setattr(retention.shutil, "disk_usage",
+                        lambda p: type("U", (), {"free": next(free) * (1024 ** 3) // 100}))
+    n = retention.run_retention(db, now=datetime(2026, 6, 3), retention_days=0, disk_floor_gb=10)
+    assert n == 5

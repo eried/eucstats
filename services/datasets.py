@@ -355,14 +355,20 @@ DEFAULT_BACKUP_KEEP = 10
 
 
 def prune_autos(keep: int = DEFAULT_BACKUP_KEEP) -> int:
-    """Delete automatic backups beyond the newest `keep` (keep<=0 deletes them all). Never touches
-    the active dataset or manual snapshots. Returns how many were deleted."""
+    """Delete automatic backups beyond the newest `keep` of each origin (keep<=0 deletes them
+    all). Never touches the active dataset or manual snapshots. Returns how many were deleted.
+
+    Per origin, not pooled: pooled, a day of admin edits (each one a pre-edit snapshot) pushed
+    every scheduled daily out of the newest `keep`, and the dailies are the ones that reach
+    back further than today."""
     m = _load()
     active = m.get("active")
-    autos = sorted((x for x in m["datasets"]
-                    if x.get("origin") in AUTO_ORIGINS and x["slug"] != active),  # never prune active
-                   key=lambda x: x.get("created", ""))
-    victims = autos if keep <= 0 else autos[:-keep]
+    victims = []
+    for origin in AUTO_ORIGINS:
+        autos = sorted((x for x in m["datasets"]
+                        if x.get("origin") == origin and x["slug"] != active),  # never prune active
+                       key=lambda x: x.get("created", ""))
+        victims += autos if keep <= 0 else autos[:-keep]
     for old in victims:
         delete(old["slug"])
     return len(victims)

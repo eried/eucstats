@@ -48,5 +48,8 @@ class TripRepo:
         return self.db.query(RawUpload).filter(RawUpload.received_at < cutoff).all()
 
     def oldest_raw(self, limit: int = 50):
+        # validated only: a flagged trip's raw is the evidence its review is waiting on
         return (self.db.query(RawUpload)
+                .join(Trip, Trip.trip_uuid == RawUpload.trip_uuid)
+                .filter(Trip.validation_status == "validated")
                 .order_by(RawUpload.received_at.asc()).limit(limit).all())
