@@ -302,6 +302,25 @@ code{background:#0b1124;border:1px solid #26345e;padding:3px 8px;border-radius:6
 </style>"""
 
 
+def _go(kind: str, ident: str) -> str:
+    """An explorer link for a row, safe in an attribute. Rider and trip ids are chosen by the
+    client, so they are percent-encoded for the path and then escaped for the attribute. The
+    rows used to navigate from an inline onclick, where an escaped quote is a quote again."""
+    return f"/admin/explorer/{kind}/" + _qp(ident)
+
+
+def _qp(ident: str) -> str:
+    """One path segment from a client-chosen id, safe inside an attribute."""
+    return html.escape(quote(ident or "", safe=""))
+
+
+# One handler for every clickable row, reading a plain attribute: no id ever becomes code.
+_ROW_NAV = ('<script>document.addEventListener("click",function(e){'
+            'var r=e.target.closest&&e.target.closest("tr[data-href]");'
+            'if(r&&!e.target.closest("a,button,form,input,select,textarea"))'
+            'location.href=r.getAttribute("data-href");});</script>')
+
+
 def _admin_shell(inner: str, active: str = "", chrome: bool = True) -> str:
     head = ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
@@ -318,7 +337,7 @@ def _admin_shell(inner: str, active: str = "", chrome: bool = True) -> str:
               '<nav class=tabs2>' + tabs + '</nav>'
               '<form method=post action="/admin/logout" style="margin:0">'
               '<button class="ghost mini">Log out</button></form></header>')
-    return head + header + '<div class=wrap>' + inner + '</div></body></html>'
+    return head + header + '<div class=wrap>' + inner + '</div>' + _ROW_NAV + '</body></html>'
 
 
 def _enroll_html(qr: str, secret: str) -> str:
@@ -422,14 +441,14 @@ def _dash_html(db: Session) -> str:
         f"<td>{round(t.max_speed or 0,1)} km/h</td>"
         f"<td>{html.escape(', '.join(t.flag_reasons or []))}</td><td style='white-space:nowrap'>"
         f"<form method=get action='/admin/explorer/trip/{quote(t.trip_uuid)}' style='display:inline-flex;margin-right:6px'><button class='ghost mini'>{_IC['search']} view</button></form>"
-        f"<form method=post action=/admin/trip/{t.trip_uuid}/approve style='display:inline-flex;margin-right:6px'><button class=mini>{_IC['check']} approve</button></form>"
-        f"<form method=post action=/admin/trip/{t.trip_uuid}/reject style='display:inline-flex'><button class='mini danger'>{_IC['x']} reject</button></form>"
+        f"<form method=post action='/admin/trip/{_qp(t.trip_uuid)}/approve' style='display:inline-flex;margin-right:6px'><button class=mini>{_IC['check']} approve</button></form>"
+        f"<form method=post action='/admin/trip/{_qp(t.trip_uuid)}/reject' style='display:inline-flex'><button class='mini danger'>{_IC['x']} reject</button></form>"
         f"</td></tr>" for t in flagged) or "<tr><td colspan=7 class=mut>nothing flagged, queue is clear</td></tr>"
 
     riders = db.query(Rider).order_by(desc(Rider.created_at)).limit(30).all()
     bset = set(settings.banned(db))          # fetched once; reused per row (no N+1)
     rhtml = "".join(
-        f"<tr class=clk onclick=\"location='/admin/explorer/rider/{html.escape(r.store_id)}'\">"
+        f"<tr class=clk data-href=\"{_go('rider', r.store_id)}\">"
         f"<td><code>{html.escape(r.store_id)}</code></td><td>{html.escape(r.display_name or '')}</td>"
         f"<td>{html.escape(r.flag or '')}</td><td>{html.escape(r.platform or '')}</td>"
         f"<td>{_rider_badges(db, r, bset)}</td></tr>"
@@ -437,7 +456,7 @@ def _dash_html(db: Session) -> str:
 
     trips = db.query(Trip).order_by(desc(Trip.created_at)).limit(30).all()
     thtml = "".join(
-        f"<tr class=clk onclick=\"location='/admin/explorer/trip/{html.escape(t.trip_uuid)}'\">"
+        f"<tr class=clk data-href=\"{_go('trip', t.trip_uuid)}\">"
         f"<td><code>{t.trip_uuid[:8]}</code></td><td>{html.escape(t.rider_store_id or '')}</td>"
         f"<td>{round(t.distance_km or 0,1)}</td><td>{html.escape(t.country or '')}</td>"
         f"<td><span class='badge {t.validation_status or 'pending'}'>{html.escape(t.validation_status or 'pending')}</span></td></tr>"
@@ -634,7 +653,7 @@ def _rider_badges(db: Session, r: Rider, banned: set | None = None) -> str:
 def _rider_row(db: Session, r: Rider, rs, banned: set | None = None) -> str:
     km = _num(rs.total_km if rs else 0, 1)
     n = int((rs.trip_count if rs else 0) or 0)
-    return f"""<tr class=clk onclick="location='/admin/explorer/rider/{html.escape(r.store_id)}'">
+    return f"""<tr class=clk data-href="{_go('rider', r.store_id)}">
       <td><code>{html.escape((r.store_id or '')[:12])}…</code></td>
       <td>{html.escape(r.display_name or '')}</td><td>{html.escape(r.flag or '')}</td>
       <td>{n}</td><td>{km} km</td><td>{_rider_badges(db, r, banned)}</td></tr>"""
@@ -643,7 +662,7 @@ def _rider_row(db: Session, r: Rider, rs, banned: set | None = None) -> str:
 def _trip_row(t: Trip) -> str:
     fr = t.max_freespin
     frs = f' <span class="chip flagged" title="freespin">⟳{fr}</span>' if fr else ""
-    return f"""<tr class=clk onclick="location='/admin/explorer/trip/{html.escape(t.trip_uuid)}'">
+    return f"""<tr class=clk data-href="{_go('trip', t.trip_uuid)}">
       <td><code>{html.escape(t.trip_uuid[:8])}</code></td><td>{_fmt_dt(t.start_utc)}</td>
       <td>{_num(t.distance_km)}</td><td>{_num(t.max_speed)}{frs}</td>
       <td>{html.escape(t.country or '')}</td>
