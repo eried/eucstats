@@ -865,6 +865,10 @@ window.ctag=ctag;
 // Bumped by every panel switch and every board asked for. A fetch that finds it moved on
 // was asked for by a tab or a section the reader has already left, and paints nothing.
 let NAVSEQ=0;
+// Keyboard access for a row that does something when pressed, the way crews.js pressable()
+// does it: a click handler on a div is a control Tab never reaches and Enter never fires.
+function pressOn(el,fn){el.tabIndex=0;el.setAttribute("role","button");el.onclick=fn;
+  el.onkeydown=e=>{if(e.key!=="Enter"&&e.key!==" "&&e.key!=="Spacebar")return;e.preventDefault();fn.call(el,e);};}
 function setPanel(name,title,html){
   NAVSEQ++;
   const prev=openPanel;
@@ -973,7 +977,7 @@ async function loadBoard(k){
   if(!cont||my!==NAVSEQ)return;
   if(b){var ci=IC[b.k]||IC[b.ic]||'';setCap(b.tone?'<span style="color:'+b.tone+'">'+ci+'</span>':ci,bd(b));}
   cont.innerHTML=podList(rows,{av:true,flag:e=>anonView(e)?null:e.flag,label:e=>anonView(e)?anonName(e):escH(e.name||'rider'),val:e=>bval(b,e[b.c]),click:true});
-  cont.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>flyToRider(rows[+el.dataset.i]));
+  cont.querySelectorAll("[data-i]").forEach(el=>pressOn(el,()=>flyToRider(rows[+el.dataset.i])));
   fitTop3(rows,e=>[e.lon,e.lat]);
 }
 const GBOARDS=[
@@ -1006,9 +1010,9 @@ function renderGroup(b,cfg){
   const src=(b.key==="top_speed"&&GANON.length)?GROWS.concat(GANON):GROWS;
   const rows=src.filter(e=>e[b.key]!=null).slice().sort((x,y)=>b.asc?((x[b.key]||1e9)-(y[b.key]||1e9)):((y[b.key]||0)-(x[b.key]||0)));
   cont.innerHTML=podList(rows,Object.assign({label:e=>escH(e.name||e.country),val:e=>gval(b,e),sub:e=>ridersN(e.riders)},cfg));
-  if(cfg.click){cont.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>flyToCountry(rows[+el.dataset.i]));
+  if(cfg.click){cont.querySelectorAll("[data-i]").forEach(el=>pressOn(el,()=>flyToCountry(rows[+el.dataset.i])));
     fitTop3(rows,e=>{const c=CENTROIDS[(e.country||"").toUpperCase()];return c?[c[0],c[1]]:null;});}
-  if(cfg.flow) cont.querySelectorAll("[data-i]").forEach(el=>el.onclick=()=>brandFlow(rows[+el.dataset.i].name));
+  if(cfg.flow) cont.querySelectorAll("[data-i]").forEach(el=>pressOn(el,()=>brandFlow(rows[+el.dataset.i].name)));
 }
 async function showGroupPanel(kind,name,title,cfg){
   const my=++NAVSEQ;
@@ -1036,7 +1040,7 @@ async function showRecords(){
   if(my!==NAVSEQ)return;
   const recs=orderBy(_r.filter(r=>r.value!=null&&(isAdminView()||!HIDE.records.includes(r.key))),ORDER.records,r=>r.key);
   setPanel("records",t("title.records"),`<div class="recs">${recs.map((r,i)=>`<div class="rec sel${HIDE.records.includes(r.key)?' peek':''}" data-i="${i}" style="animation:rowin .5s both;animation-delay:${i*60}ms"><div class="recmed">${MEDAL}</div><div class="recmain"><div class="reclbl">${t("rec."+r.key)}</div><div class="recrider">${anonView(r.rider)?GLOBE():cc(r.rider.flag)}${av(r.rider.id,r.rider.has_avatar,r.rider)}<span>${anonView(r.rider)?anonName(r.rider):escH(r.rider.name||'rider')}</span></div></div><div class="recval">${recval(r.key,r.value)}</div></div>`).join("")||'<div class="empty">'+t("empty.norecords")+'</div>'}</div>`);
-  pbody.querySelectorAll(".rec.sel").forEach(el=>el.onclick=()=>flyToRider(recs[+el.dataset.i].rider));
+  pbody.querySelectorAll(".rec.sel").forEach(el=>pressOn(el,()=>flyToRider(recs[+el.dataset.i].rider)));
 }
 async function showTech(){
   const d=await j("/stats/versions");
@@ -1220,13 +1224,13 @@ function renderChampions(){
   // the map just did, reads as the card changing its mind. `_restart` is the same 30s grace
   // the switch takes.
   const held=()=>{if(decks.length>1&&ch._restart)ch._restart();};
-  ch.querySelectorAll(".cline[data-sid]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const c=[C.day,C.week,C.month].find(x=>x&&x.id===el.dataset.sid);if(c)flyToRider(c);held();};});
+  ch.querySelectorAll(".cline[data-sid]").forEach(el=>{el.style.cursor="pointer";pressOn(el,()=>{const c=[C.day,C.week,C.month].find(x=>x&&x.id===el.dataset.sid);if(c)flyToRider(c);held();});});
   // A crew row opens that crew, the way a rider row flies to that rider.
-  ch.querySelectorAll(".cline[data-crew]").forEach(el=>{el.style.cursor="pointer";el.onclick=(e)=>{
+  ch.querySelectorAll(".cline[data-crew]").forEach(el=>{el.style.cursor="pointer";pressOn(el,(e)=>{
     e.stopPropagation();
     if(window.EUCCrews&&window.EUCCrews.openCrew)window.EUCCrews.openCrew(el.dataset.crew);
     held();
-  };});
+  });});
   const tb=document.querySelector(".topbar");
   const setC=(v)=>{if(tb)tb.classList.toggle("collapsed",v);if(ch)ch.style.cursor=(tb&&tb.classList.contains("tight"))?"default":"pointer";try{localStorage.setItem("eucstats_champ_collapsed",v?"1":"0");}catch(_){}};
   const col=ch.querySelector(".ccol");

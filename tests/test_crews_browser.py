@@ -2430,3 +2430,48 @@ def test_a_slow_section_does_not_replace_the_one_opened_after_it(browser, world)
         assert sec == "wheels", f"the panel is showing {sec!r}, not the section opened last"
     finally:
         ctx.close()
+
+
+def test_the_rows_that_fly_somewhere_answer_the_keyboard(browser, world):
+    """Records, podium cards and board rows, and the champion card's lines, were mouse-only:
+    a click handler on a div, so Tab never reached them and Enter did nothing."""
+    ctx, pg = _ready_page(browser, world)
+    try:
+        pg.evaluate("() => { window.__flew = 0; window.flyToRider = () => { window.__flew++; }; }")
+        pg.wait_for_function("() => document.querySelectorAll('#champ .cline').length > 0",
+                             timeout=30000)
+        bad = pg.evaluate("""() => [...document.querySelectorAll('#champ .cline[data-sid], #champ .cline[data-crew]')]
+            .filter(el => el.tabIndex !== 0 || el.getAttribute('role') !== 'button')
+            .map(el => el.textContent.trim().slice(0, 30))""")
+        assert not bad, f"champion lines with no keyboard access: {bad}"
+
+        pg.click(".dock button[data-p=riders]")
+        pg.wait_for_selector("#pbody .tab", timeout=20000)
+        # The panel opens on a random board, and a board this world has no entries for draws
+        # nothing to press: walk the tabs until one has rows.
+        for k in pg.eval_on_selector_all("#pbody .tab", "els => els.map(e => e.dataset.b)"):
+            pg.click(f'#pbody .tab[data-b="{k}"]')
+            try:
+                pg.wait_for_selector("#lb [data-i]", state="attached", timeout=2500)
+                break
+            except Exception:
+                continue
+        rows = pg.evaluate("""() => [...document.querySelectorAll('#lb [data-i]')]
+            .map(el => [el.tabIndex, el.getAttribute('role')])""")
+        assert rows and all(r == [0, "button"] for r in rows), rows
+        pg.focus("#lb [data-i]")
+        pg.keyboard.press(" ")
+        assert pg.evaluate("() => window.__flew") == 1, "Space on a podium card did not fly to it"
+
+        # Records are bound by the same helper; this world may hold none worth a record.
+        pg.click(".dock button[data-p=records]")
+        pg.wait_for_selector("#pbody .recs", state="attached", timeout=20000)
+        if pg.query_selector("#pbody .rec.sel"):
+            rec = pg.evaluate("""() => { const el = document.querySelector('#pbody .rec.sel');
+                return { tab: el.tabIndex, role: el.getAttribute('role') }; }""")
+            assert rec == {"tab": 0, "role": "button"}, rec
+            pg.focus("#pbody .rec.sel")
+            pg.keyboard.press("Enter")
+            assert pg.evaluate("() => window.__flew") == 2, "Enter on a record did not fly to it"
+    finally:
+        ctx.close()
