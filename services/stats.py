@@ -5,9 +5,17 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, case, desc, func, null
+from sqlalchemy import and_, case, desc, func, null, true
 
 from models import CountryStat, DailyDistance, MapCell, Record, Rider, RiderStat, Trip, Wheel, utcnow, publishable_handle
+
+
+def _shown(db):
+    """Trips by riders who may appear publicly: not banned, not closed. A ban only rebuilds
+    the materialized tables, and every board that reads trips directly needs this too."""
+    from services.aggregator import _excluded_ids
+    excl = _excluded_ids(db)
+    return ~Trip.rider_store_id.in_(excl) if excl else true()
 
 
 def _rider_loc(db, store_id: str):
@@ -128,7 +136,7 @@ def _anomaly_leaderboard(db, col, key, limit):
     columns - what separates them is only which side of the wheel the rider was on."""
     sub = (db.query(Trip.rider_store_id.label("sid"),
                     func.coalesce(func.sum(col), 0).label("v"))
-           .filter(Trip.validation_status == "validated")
+           .filter(Trip.validation_status == "validated", _shown(db))
            .group_by(Trip.rider_store_id).having(func.sum(col) > 0).subquery())
     rows = (db.query(sub.c.sid, sub.c.v).join(Rider, Rider.store_id == sub.c.sid)
             .filter(Rider.consent_public.isnot(False)).order_by(desc(sub.c.v)).limit(limit).all())
@@ -145,7 +153,7 @@ def cutout_leaderboard(db, limit=50):
     """Most detected falls per rider (raw count)."""
     sub = (db.query(Trip.rider_store_id.label("sid"),
                     func.coalesce(func.sum(Trip.cutout_count), 0).label("v"))
-           .filter(Trip.validation_status == "validated")
+           .filter(Trip.validation_status == "validated", _shown(db))
            .group_by(Trip.rider_store_id).having(func.sum(Trip.cutout_count) > 0).subquery())
     rows = (db.query(sub.c.sid, sub.c.v).join(Rider, Rider.store_id == sub.c.sid)
             .filter(Rider.consent_public.isnot(False)).order_by(desc(sub.c.v)).limit(limit).all())
@@ -213,7 +221,7 @@ def altitude_king(db, limit=50):
 
 def globe_trotter(db, limit=50):
     sub = (db.query(Trip.rider_store_id.label("sid"), func.count(func.distinct(Trip.country)).label("n"))
-           .filter(Trip.validation_status == "validated", Trip.country.isnot(None), Trip.country != "")
+           .filter(Trip.validation_status == "validated", _shown(db), Trip.country.isnot(None), Trip.country != "")
            .group_by(Trip.rider_store_id).subquery())
     rows = (db.query(sub.c.sid, sub.c.n).join(Rider, Rider.store_id == sub.c.sid)
             .filter(Rider.consent_public.isnot(False)).order_by(sub.c.n.desc()).limit(limit).all())
@@ -223,7 +231,7 @@ def globe_trotter(db, limit=50):
 def sunday_cruiser(db, limit=50):
     """Longest ride held under 10 km/h average — calm & steady."""
     sub = (db.query(Trip.rider_store_id.label("sid"), func.max(Trip.distance_km).label("d"))
-           .filter(Trip.validation_status == "validated", Trip.avg_speed > 0,
+           .filter(Trip.validation_status == "validated", _shown(db), Trip.avg_speed > 0,
                    Trip.avg_speed < 10, Trip.distance_km > 2)
            .group_by(Trip.rider_store_id).subquery())
     rows = (db.query(sub.c.sid, sub.c.d).join(Rider, Rider.store_id == sub.c.sid)
@@ -235,7 +243,7 @@ def sunday_cruiser(db, limit=50):
 
 def _trip_max_board(db, col, key, limit, transform, flt=None):
     sub = (db.query(Trip.rider_store_id.label("sid"), func.max(col).label("v"))
-           .filter(Trip.validation_status == "validated", col.isnot(None)))
+           .filter(Trip.validation_status == "validated", _shown(db), col.isnot(None)))
     if flt is not None:
         sub = sub.filter(flt)
     sub = sub.group_by(Trip.rider_store_id).subquery()
@@ -246,7 +254,7 @@ def _trip_max_board(db, col, key, limit, transform, flt=None):
 
 def _trip_count_board(db, key, limit, flt=None):
     sub = (db.query(Trip.rider_store_id.label("sid"), func.count(Trip.trip_uuid).label("v"))
-           .filter(Trip.validation_status == "validated"))
+           .filter(Trip.validation_status == "validated", _shown(db)))
     if flt is not None:
         sub = sub.filter(flt)
     sub = sub.group_by(Trip.rider_store_id).subquery()
@@ -285,7 +293,7 @@ def battery_vampire(db, limit=50):
 def weekend_warrior(db, limit=50):
     dow = func.strftime("%w", Trip.start_utc)  # 0=Sun .. 6=Sat
     sub = (db.query(Trip.rider_store_id.label("sid"), func.sum(Trip.distance_km).label("v"))
-           .filter(Trip.validation_status == "validated", Trip.start_utc.isnot(None), dow.in_(["0", "6"]))
+           .filter(Trip.validation_status == "validated", _shown(db), Trip.start_utc.isnot(None), dow.in_(["0", "6"]))
            .group_by(Trip.rider_store_id).subquery())
     rows = (db.query(sub.c.sid, sub.c.v).join(Rider, Rider.store_id == sub.c.sid)
             .filter(Rider.consent_public.isnot(False)).order_by(desc(sub.c.v)).limit(limit).all())
@@ -306,7 +314,7 @@ def peak_bagger(db, limit=50):
 def power_plant(db, limit=50):
     energy = func.sum(Trip.wh_per_km * Trip.distance_km)
     sub = (db.query(Trip.rider_store_id.label("sid"), energy.label("v"))
-           .filter(Trip.validation_status == "validated", Trip.wh_per_km.isnot(None), Trip.distance_km > 0)
+           .filter(Trip.validation_status == "validated", _shown(db), Trip.wh_per_km.isnot(None), Trip.distance_km > 0)
            .group_by(Trip.rider_store_id).subquery())
     rows = (db.query(sub.c.sid, sub.c.v).join(Rider, Rider.store_id == sub.c.sid)
             .filter(Rider.consent_public.isnot(False)).order_by(desc(sub.c.v)).limit(limit).all())
@@ -315,7 +323,7 @@ def power_plant(db, limit=50):
 
 def explorer(db, limit=50):
     sub = (db.query(Trip.rider_store_id.label("sid"), func.count(func.distinct(Trip.start_cell)).label("v"))
-           .filter(Trip.validation_status == "validated", Trip.start_cell.isnot(None))
+           .filter(Trip.validation_status == "validated", _shown(db), Trip.start_cell.isnot(None))
            .group_by(Trip.rider_store_id).subquery())
     rows = (db.query(sub.c.sid, sub.c.v).join(Rider, Rider.store_id == sub.c.sid)
             .filter(Rider.consent_public.isnot(False)).order_by(desc(sub.c.v)).limit(limit).all())
@@ -325,7 +333,7 @@ def explorer(db, limit=50):
 def big_day(db, limit=50):
     day = func.date(Trip.start_utc)
     per = (db.query(Trip.rider_store_id.label("sid"), day.label("d"), func.count(Trip.trip_uuid).label("c"))
-           .filter(Trip.validation_status == "validated", Trip.start_utc.isnot(None))
+           .filter(Trip.validation_status == "validated", _shown(db), Trip.start_utc.isnot(None))
            .group_by(Trip.rider_store_id, day).subquery())
     best = (db.query(per.c.sid.label("sid"), func.max(per.c.c).label("v")).group_by(per.c.sid).subquery())
     rows = (db.query(best.c.sid, best.c.v).join(Rider, Rider.store_id == best.c.sid)
@@ -336,7 +344,7 @@ def big_day(db, limit=50):
 def commuter(db, limit=50):
     dow = func.strftime("%w", Trip.start_utc)  # weekdays Mon-Fri = 1..5
     sub = (db.query(Trip.rider_store_id.label("sid"), func.sum(Trip.distance_km).label("v"))
-           .filter(Trip.validation_status == "validated", Trip.start_utc.isnot(None),
+           .filter(Trip.validation_status == "validated", _shown(db), Trip.start_utc.isnot(None),
                    dow.in_(["1", "2", "3", "4", "5"]))
            .group_by(Trip.rider_store_id).subquery())
     rows = (db.query(sub.c.sid, sub.c.v).join(Rider, Rider.store_id == sub.c.sid)
@@ -358,7 +366,7 @@ def gated_leaderboard(db, col, direction, min_s, min_km, limit=50, min_avg=0.0):
     agg = func.min(masked) if direction == "min" else func.max(masked)
     q = (db.query(Trip.rider_store_id.label("sid"), agg.label("v"))
          .join(Rider, Rider.store_id == Trip.rider_store_id)
-         .filter(Trip.validation_status == "validated",
+         .filter(Trip.validation_status == "validated", _shown(db),
                  Rider.consent_public.isnot(False), colattr.isnot(None)))
     if min_s:
         q = q.filter(Trip.duration_s >= min_s)
@@ -533,7 +541,7 @@ def by_brand(db, limit=50):
     lim = settings.get_speed_privacy(db)
     rows = (db.query(Wheel.brand, *_grp_aggs(blk, lim))
             .join(Trip, Trip.wheel_id == Wheel.wheel_id)
-            .filter(Trip.validation_status == "validated", Wheel.brand.isnot(None), Wheel.brand != "")
+            .filter(Trip.validation_status == "validated", _shown(db), Wheel.brand.isnot(None), Wheel.brand != "")
             .group_by(Wheel.brand).order_by(func.sum(Trip.distance_km).desc()).limit(limit).all())
     return [_grp_entry(g, *rest) for g, *rest in rows]
 
@@ -552,7 +560,7 @@ def by_wheel(db, limit=50):
     lim = settings.get_speed_privacy(db)
     rows = (db.query(Wheel.brand, Wheel.model, *_grp_aggs(blk, lim))
             .join(Trip, Trip.wheel_id == Wheel.wheel_id)
-            .filter(Trip.validation_status == "validated", Wheel.model.isnot(None), Wheel.model != "")
+            .filter(Trip.validation_status == "validated", _shown(db), Wheel.model.isnot(None), Wheel.model != "")
             .group_by(Wheel.brand, Wheel.model).order_by(func.sum(Trip.distance_km).desc()).limit(limit).all())
     out = []
     for b, m, *rest in rows:
@@ -581,7 +589,7 @@ def anon_country_speeds(db, limit=50):
         return []
     rows = (db.query(Trip.country, func.max(Trip.max_speed), func.count(func.distinct(Trip.rider_store_id)))
             .join(Rider, Rider.store_id == Trip.rider_store_id)
-            .filter(Trip.validation_status == "validated", Rider.consent_public.isnot(False),
+            .filter(Trip.validation_status == "validated", _shown(db), Rider.consent_public.isnot(False),
                     Trip.country.isnot(None), Trip.country != "")
             .group_by(Trip.country).all())
     out = []
@@ -602,7 +610,7 @@ def by_country(db, limit=50):
     lim = settings.get_speed_privacy(db)
     rows = (db.query(Trip.country, *_grp_aggs(blk, lim))
             .join(Rider, Rider.store_id == Trip.rider_store_id)
-            .filter(Trip.validation_status == "validated", Rider.consent_public.isnot(False),
+            .filter(Trip.validation_status == "validated", _shown(db), Rider.consent_public.isnot(False),
                     Trip.country.isnot(None), Trip.country != "")
             .group_by(Trip.country).order_by(func.sum(Trip.distance_km).desc()).limit(limit).all())
     # Average start point, plus the box the country's riders actually occupy. A single
@@ -613,7 +621,7 @@ def by_country(db, limit=50):
               db.query(Trip.country, func.avg(Trip.start_lat), func.avg(Trip.start_lon),
                        func.min(Trip.start_lon), func.min(Trip.start_lat),
                        func.max(Trip.start_lon), func.max(Trip.start_lat))
-              .filter(Trip.validation_status == "validated", Trip.start_lat.isnot(None),
+              .filter(Trip.validation_status == "validated", _shown(db), Trip.start_lat.isnot(None),
                       Trip.country.isnot(None), Trip.country != "")
               .group_by(Trip.country).all()}
     out = []
@@ -657,7 +665,7 @@ def champions(db, cfg=None):
     rows = (db.query(Trip.rider_store_id, Trip.distance_km, Trip.moving_s, Trip.duration_s,
                      Trip.max_speed, Trip.start_utc)
             .join(Rider, Rider.store_id == Trip.rider_store_id)
-            .filter(Trip.validation_status == "validated", Rider.consent_public.isnot(False),
+            .filter(Trip.validation_status == "validated", _shown(db), Rider.consent_public.isnot(False),
                     Trip.start_utc.isnot(None)).all())
     agg = {k: {} for k in windows}   # period -> sid -> [dist, moving_s, vmax]
     for sid, dist, mov, dur, vmax, t in rows:
@@ -713,7 +721,7 @@ def version_stats(db):
     device/SDK object). Representative per rider = their latest validated trip."""
     rows = (db.query(Trip.rider_store_id, Trip.app_version, Trip.meta_json)
             .join(Rider, Rider.store_id == Trip.rider_store_id)
-            .filter(Trip.validation_status == "validated", Rider.consent_public.isnot(False))
+            .filter(Trip.validation_status == "validated", _shown(db), Rider.consent_public.isnot(False))
             .order_by(Trip.start_utc.asc()).all())
     rep = {}
     for sid, appv, mj in rows:
@@ -847,7 +855,7 @@ def brand_flow(db, brand):
     rows = (db.query(Trip.country, func.avg(Trip.start_lat), func.avg(Trip.start_lon),
                      func.count(Trip.trip_uuid))
             .join(Wheel, Wheel.wheel_id == Trip.wheel_id)
-            .filter(Trip.validation_status == "validated", Wheel.brand == brand,
+            .filter(Trip.validation_status == "validated", _shown(db), Wheel.brand == brand,
                     Trip.start_lat.isnot(None), Trip.country.isnot(None))
             .group_by(Trip.country).order_by(func.count(Trip.trip_uuid).desc()).limit(40).all())
     points = [{"lon": round(lon, 4), "lat": round(lat, 4), "country": ct, "trips": n}

@@ -243,6 +243,11 @@ def _per_tile_km(points, zoom: int) -> dict[str, float]:
     return out
 
 
+def _shown(db):
+    from services.stats import _shown as shown
+    return shown(db)
+
+
 def ridden_tiles(db, window_days: int = WINDOW_DAYS, zoom: int = T.DEFAULT_ZOOM) -> set:
     """Every square anybody has ridden in, crew or not.
 
@@ -259,7 +264,8 @@ def ridden_tiles(db, window_days: int = WINDOW_DAYS, zoom: int = T.DEFAULT_ZOOM)
              db.query(Trip.trip_uuid)
              .filter(Trip.validation_status == "validated",
                      Trip.start_utc >= since,
-                     Trip.distance_km > 0).all()]
+                     Trip.distance_km > 0)
+             .filter(_shown(db)).all()]
     out: set = set()
     tracks = _tracks_for(db, uuids)
     for u in uuids:
@@ -292,6 +298,8 @@ def accumulate(db, window_days: int = WINDOW_DAYS, zoom: int = T.DEFAULT_ZOOM) -
                     Trip.clan_id.isnot(None),
                     Trip.start_utc >= since,
                     Trip.distance_km > 0)
+            # A banned or closed rider holds no ground for their crew, as they are on no board.
+            .filter(_shown(db))
             # Newest first, and explicitly ordered. The weekly cap keeps the kilometres it
             # meets first, and under decay those are worth more, so without an ORDER BY the
             # result depended on whatever order SQLite handed the rows back: the same data

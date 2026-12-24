@@ -35,3 +35,15 @@ def test_recency_remembers_how_long_ago_a_square_was_ridden(db):
     mine = [v for (tile, cid), v in recency.items() if cid == c.clan_id]
     assert mine, "no recency for the crew at all"
     assert all(-21 < v < -19 for v in mine), sorted(set(round(v, 1) for v in mine))
+
+
+def test_a_banned_riders_rides_hold_no_crew_ground(db):
+    from services import settings
+    _settings(db)
+    c = _crew(db, "banme", "Banned Crew")
+    _ride(db, "banme", c.clan_id, "ban-1", _block(3), km=60.0, days_ago=2)
+    acc, _ = territory.accumulate(db, 90, Z)
+    assert any(c.clan_id in v for v in acc.values()), "nothing accumulated, proves nothing"
+    settings.ban(db, "banme", "fraud")
+    acc, _ = territory.accumulate(db, 90, Z)
+    assert not any(c.clan_id in v for v in acc.values())
