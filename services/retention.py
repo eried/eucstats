@@ -4,11 +4,17 @@ Evict a validated trip's raw blob when it is older than RETENTION_DAYS, or
 whenever free disk falls below DISK_FLOOR_GB (oldest-validated-first)."""
 from __future__ import annotations
 
+import logging
 import shutil
 
 import config
 from models import utcnow
 from repository.trips import TripRepo
+
+_log = logging.getLogger("eucstats.retention")
+
+# raws deleted between free-space checks under disk pressure
+EVICT_BATCH = 500
 
 
 def free_gb(path: str) -> float:
@@ -81,13 +87,25 @@ def run_retention(db, now=None, retention_days=None, disk_floor_gb=None,
             evicted += 1
         db.commit()
 
-    # 2) disk-pressure: evict oldest validated raw until above the floor
-    if free_gb(data_dir) < disk_floor_gb:
-        for ru in tr.oldest_raw(limit=10000):
+    # 2) disk-pressure: evict oldest validated raw until above the floor.
+    #
+    # Batches, and stop as soon as a batch does not raise free space. SQLite keeps deleted
+    # pages inside its own file for reuse, so deleting rows does not hand bytes back to the
+    # disk, and on this shared box free space is mostly decided by other tenants anyway.
+    # Looping "until above the floor" therefore went on deleting until no raws were left.
+    while free_gb(data_dir) < disk_floor_gb:
+        before = free_gb(data_dir)
+        batch = tr.oldest_raw(limit=EVICT_BATCH)
+        if not batch:
+            break
+        for ru in batch:
             db.delete(ru)
-            db.commit()
-            evicted += 1
-            if free_gb(data_dir) >= disk_floor_gb:
-                break
+        db.commit()
+        evicted += len(batch)
+        if free_gb(data_dir) <= before:
+            _log.warning("retention: evicting %d raw uploads did not raise free disk "
+                         "(%.2f GB, floor %g GB); stopping this pass", len(batch), before,
+                         disk_floor_gb)
+            break
 
     return evicted
