@@ -349,7 +349,9 @@ def accumulate(db, window_days: int = WINDOW_DAYS, zoom: int = T.DEFAULT_ZOOM) -
             e = acc.setdefault(tile, {}).setdefault(clan_id, [0.0, set()])
             e[0] += counted * weight
             e[1].add(store_id)
-            seen = recency.get((tile, clan_id), 0.0)
+            # Minus days ago, newest wins. The default must sit below every real age: with 0.0
+            # here every square read as ridden just now, so each looked newly won.
+            seen = recency.get((tile, clan_id), float("-inf"))
             recency[(tile, clan_id)] = max(seen, -age_days)
     return acc, recency
 
@@ -460,7 +462,7 @@ def winners(acc: dict, previous: dict | None = None,
             # whether it is going cold, stay the honest number. The floor above is raw for
             # the same reason -- ground next door is not a substitute for having ridden here.
             key = (round(km * dug_in(tile, clan_id), 6),
-                   last_seen.get((tile, clan_id), 0.0),
+                   last_seen.get((tile, clan_id), float("-inf")),
                    1 if incumbent else 0)
             if best is None or key > best[0]:
                 best = (key, clan_id, km, len(riders))
@@ -1537,7 +1539,13 @@ def rebuild(db, window_days: int = WINDOW_DAYS, zoom: int = T.DEFAULT_ZOOM,
     acc, recency = accumulate(db, window_days, zoom)
     prev, first_led = {}, {}
     won_at = {}              # when the newest ride behind a tile actually happened
+    here = f"{zoom}/"
     for cell in db.query(ClanCell).all():      # one scan for both dicts, not two
+        # Only this zoom's squares are incumbents. After the admin changes the zoom the old
+        # rows are another grid: kept as holders, their x/y were written back at the new zoom
+        # and drew ground far from anywhere anybody rode, which no rival could ever retake.
+        if not cell.tile.startswith(here):
+            continue
         prev[cell.tile] = cell.clan_id
         first_led[(cell.tile, cell.clan_id)] = cell.first_led
 
