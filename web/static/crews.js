@@ -7875,10 +7875,13 @@
       stopPairing();
     },
     hide: function () {
-      if (!visible) return;
-      visible = false;
+      // Before the visible check: with the crew squares switched off in the gear the panel
+      // is still open and still polling its sign-in code, and another panel replacing it
+      // has to stop that too.
       panelOpen = false;
       stopPairing();
+      if (!visible) return;
+      visible = false;
       clearLayers();          // rectangles belong to this mode and nowhere else
       heatUnderTerritory(false);
       setHeat(true);

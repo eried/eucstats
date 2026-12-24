@@ -2294,3 +2294,23 @@ def test_a_name_in_best_riders_flies_to_where_that_rider_rides(rivals):
         f"the camera landed {off:.1f}km from the rider it was sent to ({seen['lat']}, "
         f"{seen['lon']}), which is further than the privacy jitter can account for")
 
+def test_opening_another_panel_stops_the_pairing_poll_even_with_the_overlay_off(browser, world):
+    """`hide()` returned at once when the territory was not drawn, so turning the crew
+    squares off in the gear and then opening Riders left the sign-in code polling every two
+    seconds behind a panel nobody could see."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 820})
+    pg = ctx.new_page()
+    try:
+        pg.goto(world["base"], wait_until="domcontentloaded")
+        _open_panel(pg)
+        pg.wait_for_function("() => { const c = document.getElementById('crewcode');"
+                             " return c && /[A-Z0-9]{4,}/.test(c.textContent); }", timeout=20000)
+        pg.evaluate("() => window.EUCCrews.setOverlay(false)")
+        pg.click(".dock button[data-p=riders]")
+        pg.wait_for_timeout(500)
+        polls = []
+        pg.on("request", lambda r: polls.append(r.url) if "/pair/poll" in r.url else None)
+        pg.wait_for_timeout(4500)
+        assert not polls, f"{len(polls)} pairing polls after the crews panel was replaced"
+    finally:
+        ctx.close()
