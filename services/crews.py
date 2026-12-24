@@ -672,6 +672,9 @@ def leave(db, store_id: str) -> None:
                 other.left_at = now
                 other.status = "disbanded"
             _retire(clan, now)
+            # Its ground goes with it, as on disband. Left until the next rebuild, a crew that
+            # no longer exists stayed on the map and in the tile lookup.
+            db.query(ClanCell).filter(ClanCell.clan_id == m.clan_id).delete()
     db.commit()
 
 
@@ -1248,7 +1251,7 @@ def counts(db) -> dict:
     live = db.query(Clan.clan_id).filter(Clan.disbanded_at.is_(None)).subquery()
     crews_n = db.query(sa.func.count()).select_from(live).scalar() or 0
     riders_n = (db.query(sa.func.count(sa.distinct(ClanMember.store_id)))
-                .filter(ClanMember.left_at.is_(None),
+                .filter(ClanMember.left_at.is_(None), ClanMember.status == "active",
                         ClanMember.clan_id.in_(sa.select(live.c.clan_id)))
                 .scalar() or 0)
     # And how much ground all of them hold between them, for the recap's crew line. Summed

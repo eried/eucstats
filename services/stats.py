@@ -21,7 +21,8 @@ def _shown(db):
 def _rider_loc(db, store_id: str):
     """Representative coordinate for a rider — their latest trip's start point."""
     row = (db.query(Trip.start_lat, Trip.start_lon)
-           .filter(Trip.rider_store_id == store_id, Trip.start_lat.isnot(None))
+           .filter(Trip.rider_store_id == store_id, Trip.start_lat.isnot(None),
+                   Trip.validation_status == "validated")     # never a rejected or mock start
            .order_by(Trip.start_utc.desc()).first())
     return (row[0], row[1]) if row else (None, None)
 
@@ -162,7 +163,10 @@ def cutout_leaderboard(db, limit=50):
 
 def _period_leaderboard(db, fmt, key, limit):
     """Biggest single ISO-week / calendar-month distance per rider (from daily rows)."""
-    p = func.strftime(fmt, DailyDistance.date)
+    # A week is keyed by its Monday. "%Y-%W" restarts at week 00 on 1 January, so the week
+    # across New Year was counted as two halves.
+    p = (func.date(DailyDistance.date, "weekday 0", "-6 days") if fmt == "week"
+         else func.strftime(fmt, DailyDistance.date))
     per = (db.query(DailyDistance.store_id.label("sid"), p.label("p"),
                     func.sum(DailyDistance.km).label("km")).group_by("sid", "p").subquery())
     best = (db.query(per.c.sid.label("sid"), func.max(per.c.km).label("best"))
@@ -173,7 +177,7 @@ def _period_leaderboard(db, fmt, key, limit):
 
 
 def week_leaderboard(db, limit=50):
-    return _period_leaderboard(db, "%Y-%W", "best_week_km", limit)
+    return _period_leaderboard(db, "week", "best_week_km", limit)
 
 
 def month_leaderboard(db, limit=50):
@@ -666,7 +670,8 @@ def champions(db, cfg=None):
                      Trip.max_speed, Trip.start_utc)
             .join(Rider, Rider.store_id == Trip.rider_store_id)
             .filter(Trip.validation_status == "validated", _shown(db), Rider.consent_public.isnot(False),
-                    Trip.start_utc.isnot(None)).all())
+                    Trip.start_utc.isnot(None),
+                    Trip.start_utc >= windows["month"]).all())   # not every trip ever, every call
     agg = {k: {} for k in windows}   # period -> sid -> [dist, moving_s, vmax]
     for sid, dist, mov, dur, vmax, t in rows:
         secs = mov if mov is not None else (dur or 0.0)   # real ride time (fallback wall-clock)

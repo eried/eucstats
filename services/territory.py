@@ -1988,6 +1988,7 @@ def contributors(db, clan_id: str, window_days: int = WINDOW_DAYS, limit: int = 
     roles = {m.store_id: m.role for m in
              db.query(ClanMember).filter(ClanMember.clan_id == clan_id,
                                          ClanMember.store_id.in_(ids),
+                                         ClanMember.status == "active",   # a request is not a role
                                          ClanMember.left_at.is_(None)).all()}
     # Where each of them rides, for the panel to fly to when their name is pressed. The
     # leaderboards have carried this for every row they publish since they existed; this list
@@ -2032,10 +2033,11 @@ def _last_starts(db, ids: list) -> dict:
         return {}
     last = (db.query(Trip.rider_store_id.label("sid"),
                      sa.func.max(Trip.start_utc).label("at"))
-            .filter(Trip.rider_store_id.in_(ids), Trip.start_lat.isnot(None))
+            .filter(Trip.rider_store_id.in_(ids), Trip.start_lat.isnot(None),
+                    Trip.validation_status == "validated")
             .group_by(Trip.rider_store_id).subquery())
     rows = (db.query(Trip.rider_store_id, Trip.start_lat, Trip.start_lon)
             .join(last, sa.and_(Trip.rider_store_id == last.c.sid,
                                 Trip.start_utc == last.c.at))
-            .filter(Trip.start_lat.isnot(None)).all())
+            .filter(Trip.start_lat.isnot(None), Trip.validation_status == "validated").all())
     return {sid: (lat, lon) for sid, lat, lon in rows}
