@@ -493,18 +493,31 @@ def _max_temp_rate(points: list[tuple], rising: bool,
     """Fastest sustained board-temp change in deg/s (rising or falling), held for at
     least `lo`s (a real trend, not one sample) and at most `hi`s (so a long slow drift
     doesn't dilute a sharp change). `points` is the de-spiked (time, temp) series."""
+    # One point per second, in time order. The scan below pairs each point with every later
+    # one inside `hi`, so its cost is the number of points per minute: at 5 Hz that was 17 s
+    # for a 100-minute ride, and points sharing one timestamp never left the window at all,
+    # which let one small upload hold the worker for hours. A board temperature does not move
+    # within a second, so this keeps the answer and bounds the work at 60 points a window.
+    per_s = {}
+    for t, v in sorted(points, key=lambda p: p[0]):
+        per_s[t.replace(microsecond=0)] = (t, v)
+    if not per_s:
+        return None
+    t0 = min(per_s)
+    ts = [(t - t0).total_seconds() for t, _ in per_s.values()]   # seconds, computed once
+    vs = [v for _, v in per_s.values()]
     best = 0.0
-    n = len(points)
+    n = len(ts)
     for i in range(n):
         for k in range(i + 1, n):
-            if (points[k][0] - points[k - 1][0]).total_seconds() > max_gap_s:
+            if ts[k] - ts[k - 1] > max_gap_s:
                 break                                  # don't measure across a signal gap
-            dt = (points[k][0] - points[i][0]).total_seconds()
+            dt = ts[k] - ts[i]
             if dt < lo:
                 continue
             if dt > hi:
                 break
-            rate = (points[k][1] - points[i][1]) / dt
+            rate = (vs[k] - vs[i]) / dt
             r = rate if rising else -rate
             if r > best:
                 best = r

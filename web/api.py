@@ -4,11 +4,13 @@ from __future__ import annotations
 import base64
 import json
 import re
+import threading
 import time
 
 from fastapi import (APIRouter, BackgroundTasks, Depends, File, Form, HTTPException,
                      Request, UploadFile)
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 import config
@@ -89,6 +91,14 @@ def _clean_flag(v):
     and it used to be stored as sent, so a flag could carry markup to every rider who saw it.
     Anything else becomes no flag rather than a refusal, so an odd app build still registers."""
     return v if isinstance(v, str) and _FLAG.fullmatch(v) else None
+
+
+_INGEST_LOCK = threading.Lock()
+
+
+def _ingest_one(db, meta_obj, raw):
+    with _INGEST_LOCK:
+        return IngestService(db).handle(meta_obj, raw)
 
 
 @router.get("/riders/{store_id}")
@@ -299,6 +309,8 @@ async def upload_trip(request: Request, background_tasks: BackgroundTasks,
         meta_obj = json.loads(meta)
     except Exception:
         raise HTTPException(400, "meta is not valid JSON")
+    if not isinstance(meta_obj, dict):
+        raise HTTPException(400, "meta must be a JSON object")
     if settings.sandbox_enabled():                 # deterministic test responses for QA
         c = sandbox.case(meta_obj.get("store_id"))
         if c:
@@ -320,7 +332,10 @@ async def upload_trip(request: Request, background_tasks: BackgroundTasks,
         raise HTTPException(413, "trip file too large")
     t0 = time.perf_counter()
     try:
-        result = IngestService(db).handle(meta_obj, raw)
+        # In a worker thread, not on the event loop: parsing and summarising a long ride takes
+        # seconds, and on the loop every other request on the site waited for it. One upload
+        # at a time, because the aggregates are read, changed and written back.
+        result = await run_in_threadpool(_ingest_one, db, meta_obj, raw)
     except IngestError as e:
         health.log_ingest(store, meta_obj.get("trip_uuid"), "error:" + e.detail,
                           ms=(time.perf_counter() - t0) * 1000, size=len(raw))
