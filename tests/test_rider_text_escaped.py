@@ -73,5 +73,22 @@ def test_the_profile_gives_a_picture_address_without_the_store_id(db):
         client.post("/api/v1/riders", json={"store_id": "pic_sid_1", "display_name": "Picture"})
         p = client.get("/api/v1/riders/pic_sid_1").json()
     assert p["public_id"] and p["public_id"] != "pic_sid_1"
-    assert p["avatar_url"] == f"/api/v1/riders/{p['public_id']}/avatar"
+    assert p["avatar_url"].startswith(f"/api/v1/riders/{p['public_id']}/avatar")
     assert "pic_sid_1" not in p["avatar_url"]
+
+
+def test_the_picture_address_changes_when_the_picture_does(db):
+    import base64
+    from datetime import timedelta
+    png = base64.b64encode(bytes.fromhex(
+        "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+        "1f15c4890000000d49444154789c63000100000500010d0a2db40000000049454e44ae426082")).decode()
+    with TestClient(app) as client:
+        client.post("/api/v1/riders", json={"store_id": "pic_sid_2", "display_name": "Picture2",
+                                            "avatar_png_base64": png})
+        a = client.get("/api/v1/riders/pic_sid_2").json()["avatar_url"]
+        r = db.get(models.Rider, "pic_sid_2")
+        r.last_avatar_change = (r.last_avatar_change or models.utcnow()) + timedelta(days=40)
+        db.commit()
+        b = client.get("/api/v1/riders/pic_sid_2").json()["avatar_url"]
+    assert "?v=" in a and a != b
