@@ -959,3 +959,26 @@ def test_the_public_page_accepts_the_code_in_a_link(client, db):
 
     wrong = client.get("/c/through-the-link", params={"i": "ZZZZZZZZ"}).text
     assert "code=" not in wrong, "a wrong code was reflected back into the page's own link"
+
+
+def test_the_public_page_fills_its_template_once(client, db):
+    """A crew's own words must reach its page as written.
+
+    The template was filled with a chain of `.replace()`, so a description holding one of the
+    later placeholders had it substituted again: `__QRSVG__` in a description became the QR
+    code, `__ORIGIN__` the site's address. One pass over the template leaves what a crew
+    typed alone, and the folded page no longer prints its unfilled `__INV__`.
+    """
+    _rider(db, "tpl1")
+    db.add(Clan(clan_id="tpl", name="Plain Name", slug="plain-name", colour="#ff0000",
+                pattern="solid", join_policy="open", created_by="tpl1",
+                description="see __QRSVG__ at __ORIGIN__"))
+    db.commit()
+    page = client.get("/c/plain-name").text
+    assert "see __QRSVG__ at __ORIGIN__" in page, "a placeholder in the description was filled"
+
+    db.query(Clan).filter(Clan.clan_id == "tpl").update({"disbanded_at": utcnow()})
+    db.commit()
+    gone = client.get("/c/plain-name").text
+    assert not re.search(r"__[A-Z0-9]+__", gone), "the folded page left a placeholder unfilled"
+

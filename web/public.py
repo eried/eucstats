@@ -2,6 +2,7 @@
 monochrome/silhouette UI, openable tool panels, and fly-to-winner. /api/v1."""
 import datetime
 import os
+import re
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
@@ -1867,6 +1868,18 @@ _CREW_PAGE = r"""<!doctype html>
 </div>
 </body></html>"""
 
+_PLACEHOLDER = re.compile(r"__[A-Z0-9]+__")
+
+
+def _fill_crew_page(values: dict) -> str:
+    """The crew page with every placeholder filled in one pass.
+
+    A chain of `.replace()` re-read its own output, so a crew named or described with a later
+    placeholder (`__DESC__`, `__QRSVG__`) had it substituted again. One pass never looks at
+    what it has already put in.
+    """
+    return _PLACEHOLDER.sub(lambda m: values.get(m.group(0), m.group(0)), _CREW_PAGE)
+
 
 def _qr_svg(text: str) -> str:
     """The code as inline SVG, one rect per dark module run.
@@ -1930,22 +1943,19 @@ def crew_page(slug: str, request: Request, db: Session = Depends(get_db)):
         # front of a backpack with their camera out, and "not found" tells them they scanned it
         # wrong when in fact they scanned it right.
         gone = (db.query(Clan).filter(Clan.slug == slug).first())
-        body = _CREW_PAGE
         name = _e(gone.name) if gone else _e(slug)
         return HTMLResponse(
-            body.replace("__LANG__", _e(loc)).replace("__TITLE__", name)
-                .replace("__OGTITLE__", name).replace("__BLURB__", _e(t("crew.pub.folded")))
-                .replace("__NAME__", name).replace("__SLUG__", _e(slug))
-                .replace("__DESC__", f'<p class="desc">{_e(t("crew.pub.folded"))}</p>')
-                .replace("__RIDERS__", "").replace("__POLICY__", "")
-                .replace("__PATTERN__", "solid").replace("__COLOUR__", "#4a4a4a")
-                .replace("__TILES__", "0").replace("__TILESW__", "").replace("__KM2__", "0")
-                .replace("__OPEN__", _e(t("crew.pub.open",
-                        host=_origin(request).split("://", 1)[-1].rstrip("/"))))
-                .replace("__QRSVG__", "").replace("__SCAN__", "")
-                .replace("__URL__", "").replace("__URLTEXT__", "")
-                .replace("__ORIGIN__", _e(_origin(request)))
-                .replace("__ASSETV__", _asset_version()),
+            _fill_crew_page({
+                "__LANG__": _e(loc), "__TITLE__": name, "__OGTITLE__": name,
+                "__BLURB__": _e(t("crew.pub.folded")), "__NAME__": name, "__SLUG__": _e(slug),
+                "__DESC__": f'<p class="desc">{_e(t("crew.pub.folded"))}</p>',
+                "__INV__": "", "__RIDERS__": "", "__POLICY__": "",
+                "__PATTERN__": "solid", "__COLOUR__": "#4a4a4a",
+                "__TILES__": "0", "__TILESW__": "", "__KM2__": "0",
+                "__OPEN__": _e(t("crew.pub.open",
+                                 host=_origin(request).split("://", 1)[-1].rstrip("/"))),
+                "__QRSVG__": "", "__SCAN__": "", "__URL__": "", "__URLTEXT__": "",
+                "__ORIGIN__": _e(_origin(request)), "__ASSETV__": _asset_version()}),
             status_code=404, headers={"Cache-Control": "public, max-age=60"})
 
     n = (db.query(ClanMember)
@@ -1991,45 +2001,46 @@ def crew_page(slug: str, request: Request, db: Session = Depends(get_db)):
     cta_text = (t("crew.pub.open", host=host) if joined
                 else t("crew.pub.joinvia", host=host))
     resp = HTMLResponse(
-        _CREW_PAGE
-        .replace("__LANG__", _e(loc))
-        .replace("__TITLE__", _e(f"{clan.name} · EUC Stats"))
-        .replace("__OGTITLE__", _e(clan.name))
-        .replace("__BLURB__", _e(clan.description or t("crew.pub.what")))
-        .replace("__NAME__", _e(clan.name))
-        .replace("__SLUG__", _e(clan.slug))
-        # A permanent invite arrives as /c/<slug>?i=<key> and has to survive the hop into the
-        # app, or an invite-only crew asks the holder of a valid invitation for a code. The key
-        # rides across as `code`, which is the parameter the panel already reads and which
-        # `crews.join` now accepts either half of. Echoed only when it is the real one: this
-        # value comes off the query string, so anything else is somebody else's text.
-        .replace("__INV__", ("&code=" + _e(inv)) if inv else "")
-        .replace("__COLOUR__", _e(clan.colour or "#a9a9a9"))
-        .replace("__PATTERN__", _e(clan.pattern or "solid"))
-        .replace("__RIDERS__", _e(t("crew.rider1" if n == 1 else "crew.riders", n=n)))
-        .replace("__POLICY__", _e(t(f"crew.policy.{clan.join_policy}")))
-        .replace("__DESC__", desc)
-        .replace("__TILES__", f"{tiles:,}".replace(",", " "))
-        # "squares IN ONE PIECE". The figure is the biggest connected patch, and the label
-        # said only "squares" -- so a stranger reads 91 as everything the crew holds, which
-        # for Holmenkollen is 119. The crew's own card has always been explicit about this;
-        # the page strangers actually read was not. `crew.mine.ao` is that phrase already,
-        # so this costs no new string in nineteen tables.
-        .replace("__TILESW__", _e(t("crew.tile1" if tiles == 1 else "crew.tiles", n="").strip()
-                                  + " " + t("crew.mine.ao")))
-        .replace("__KM2__", f"{clan.terr_best_km2 or 0:.0f}")
-        # The page a stranger reaches by scanning a backpack is a recruitment page, and
-        # its only control said "Open in EUC Stats" -- it stated "anyone can join" and
-        # then offered no way to. One button, labelled by the policy it will meet:
-        # an open crew says join, an approval crew says ask, and an invite-only crew
-        # says open, because without a code that is honestly all this can do.
-        .replace("__OPEN__", _e(cta_text))
-        .replace("__QRSVG__", _qr_svg(url))
-        .replace("__SCAN__", _e(t("crew.pub.scan")))
-        .replace("__URL__", _e(url))
-        .replace("__URLTEXT__", _e(url.split("://", 1)[-1]))
-        .replace("__ORIGIN__", _e(origin))
-        .replace("__ASSETV__", _asset_version()),
+        _fill_crew_page({
+            "__LANG__": _e(loc),
+            "__TITLE__": _e(f"{clan.name} · EUC Stats"),
+            "__OGTITLE__": _e(clan.name),
+            "__BLURB__": _e(clan.description or t("crew.pub.what")),
+            "__NAME__": _e(clan.name),
+            "__SLUG__": _e(clan.slug),
+            # A permanent invite arrives as /c/<slug>?i=<key> and has to survive the hop into the
+            # app, or an invite-only crew asks the holder of a valid invitation for a code. The key
+            # rides across as `code`, which is the parameter the panel already reads and which
+            # `crews.join` now accepts either half of. Echoed only when it is the real one: this
+            # value comes off the query string, so anything else is somebody else's text.
+            "__INV__": ("&code=" + _e(inv)) if inv else "",
+            "__COLOUR__": _e(clan.colour or "#a9a9a9"),
+            "__PATTERN__": _e(clan.pattern or "solid"),
+            "__RIDERS__": _e(t("crew.rider1" if n == 1 else "crew.riders", n=n)),
+            "__POLICY__": _e(t(f"crew.policy.{clan.join_policy}")),
+            "__DESC__": desc,
+            "__TILES__": f"{tiles:,}".replace(",", " "),
+            # "squares IN ONE PIECE". The figure is the biggest connected patch, and the label
+            # said only "squares" -- so a stranger reads 91 as everything the crew holds, which
+            # for Holmenkollen is 119. The crew's own card has always been explicit about this;
+            # the page strangers actually read was not. `crew.mine.ao` is that phrase already,
+            # so this costs no new string in nineteen tables.
+            "__TILESW__": _e(t("crew.tile1" if tiles == 1 else "crew.tiles", n="").strip()
+                + " " + t("crew.mine.ao")),
+            "__KM2__": f"{clan.terr_best_km2 or 0:.0f}",
+            # The page a stranger reaches by scanning a backpack is a recruitment page, and
+            # its only control said "Open in EUC Stats" -- it stated "anyone can join" and
+            # then offered no way to. One button, labelled by the policy it will meet:
+            # an open crew says join, an approval crew says ask, and an invite-only crew
+            # says open, because without a code that is honestly all this can do.
+            "__OPEN__": _e(cta_text),
+            "__QRSVG__": _qr_svg(url),
+            "__SCAN__": _e(t("crew.pub.scan")),
+            "__URL__": _e(url),
+            "__URLTEXT__": _e(url.split("://", 1)[-1]),
+            "__ORIGIN__": _e(origin),
+            "__ASSETV__": _asset_version(),
+        }),
         # Cacheable for a stranger, private for a reader it knows.
         #
         # This was unconditionally `public, max-age=60`, on the stated grounds that no cookie
