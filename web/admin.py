@@ -1853,8 +1853,10 @@ def _name_fix_card(db: Session) -> str:
 
     changes = settings.name_fix_changes(db, rules)
     if changes:
-        ex = "".join(f"<li>{html.escape(c['brand'])} · {html.escape(c['model'])} → "
-                     f"<b>{html.escape(c['new_brand'])} · {html.escape(c['new_model'])}</b></li>" for c in changes[:12])
+        # A wheel can arrive with no brand or model, and a rule can match it: shown as "?".
+        ex = "".join(f"<li>{html.escape(c['brand'] or '?')} · {html.escape(c['model'] or '?')} → "
+                     f"<b>{html.escape(c['new_brand'] or '?')} · {html.escape(c['new_model'] or '?')}</b></li>"
+                     for c in changes[:12])
         more = f"<li class=mut>…and {len(changes) - 12} more</li>" if len(changes) > 12 else ""
         pending = (f'<div class=nfpend><p><b>{len(changes)}</b> existing wheel(s) would change:</p><ul>{ex}{more}</ul>'
                    f'<form method=post action="/admin/wheels/name-apply" '

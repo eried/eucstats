@@ -41,10 +41,11 @@ def _clear_settings_cache():
 def db():
     # Fresh schema per test — materialized tables (records) use global keys,
     # so tests must not bleed into one another.
-    from database import SessionLocal, engine, Base, init_db
+    from database import SessionLocal, engine, Base, ensure_indexes, init_db
     init_db()
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    ensure_indexes()              # drop_all took init_db's indexes with it
     s = SessionLocal()
     try:
         yield s

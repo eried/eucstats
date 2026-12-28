@@ -132,6 +132,12 @@ NEW_INDEXES = [
     ("ix_clans_terr_best", "clans", "(terr_best_km2)"),
 ]
 
+# One open membership per rider, pending requests included. The code checks this before every
+# join, but two requests at once both pass the check; only the database can settle that.
+NEW_UNIQUE_INDEXES = [
+    ("ux_clan_members_one_open", "clan_members", "(store_id) WHERE left_at IS NULL"),
+]
+
 
 def ensure_indexes(db_path: str | None = None) -> list[str]:
     import sqlite3
@@ -148,6 +154,16 @@ def ensure_indexes(db_path: str | None = None) -> list[str]:
                 continue
             con.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {table} {cols}")
             made.append(name)
+        for name, table, cols in NEW_UNIQUE_INDEXES:
+            if name in have or table not in tables:
+                continue
+            try:
+                con.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON {table} {cols}")
+                made.append(name)
+            except sqlite3.IntegrityError:
+                # Old duplicates must not keep the site down. Retried on every start.
+                import logging
+                logging.getLogger("eucstats").error("%s not created: %s has duplicates", name, table)
         con.commit()
     finally:
         con.close()

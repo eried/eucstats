@@ -452,6 +452,19 @@ def membership(db, store_id: str) -> ClanMember | None:
             .first())
 
 
+def _commit_seat(db, detail: str) -> None:
+    """Commit a write that puts a rider in a crew. Two at once both pass the `membership`
+    check; the database lets one through, and the other reads as what it is."""
+    from sqlalchemy.exc import IntegrityError
+    try:
+        db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        if "clan_members." in str(e.orig):
+            raise CrewError("already_in_crew", detail) from None
+        raise
+
+
 def current_clan_id(db, store_id: str) -> str | None:
     """The crew a trip uploaded right now would be stamped with."""
     m = membership(db, store_id)
@@ -548,7 +561,7 @@ def create(db, store_id: str, name: str, description: str = "", colour: str | No
     db.add(clan)
     db.add(ClanMember(clan_id=clan.clan_id, store_id=store_id, role="leader",
                       status="active", last_seen=utcnow()))
-    db.commit()
+    _commit_seat(db, "Leave your crew before founding another.")
     return clan
 
 
@@ -584,7 +597,7 @@ def join(db, store_id: str, clan_id: str, invite_code: str | None = None) -> Cla
     m.left_at = None
     m.joined_at = utcnow()     # seniority counts the membership you are in
     m.last_seen = utcnow()
-    db.commit()
+    _commit_seat(db, "Leave your crew first.")
     if status == "active":
         _notify(db, "crew:join", clan, store_id)
     else:
@@ -714,7 +727,7 @@ def decide(db, actor: str, clan_id: str, store_id: str, accept: bool) -> None:
         # identical afterwards, so the rider could not be told which had happened.
         m.status = "declined"
         m.left_at = utcnow()
-    db.commit()
+    _commit_seat(db, "They are in another crew.")
     if accept:
         _notify(db, "crew:join", db.get(Clan, clan_id), store_id, by=actor)
 
