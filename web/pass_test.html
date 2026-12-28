@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="icon" type="image/png" href="/static/favicon.png"><title>Crew pass test</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0 auto;max-width:460px;padding:24px 18px;background:#10131c;color:#eef1fb;font:17px/1.5 system-ui,sans-serif}
+h1{font-size:24px;margin:0 0 4px}p{color:#a9b3cf;margin:6px 0 16px}
+button,a.b{display:block;width:100%;padding:16px;margin:12px 0;border:0;border-radius:10px;font:600 18px system-ui;text-align:center;text-decoration:none;background:#ff8ad8;color:#1a0a14}
+button.s{background:#29314a;color:#eef1fb}
+#st{padding:16px;border-radius:10px;background:#1b2130;margin:16px 0;font-weight:600}
+#st.ok{background:#14532d}#st.bad{background:#6b1d1d}
+#log{font:13px/1.6 ui-monospace,monospace;color:#a9b3cf;white-space:pre-wrap}
+#qr{display:block;width:240px;height:240px;margin:12px auto;image-rendering:pixelated;border-radius:8px}[hidden]{display:none!important}
+</style></head><body>
+<h1>Crew pass test</h1><p>Checks that EUC Planet approves a pass and brings you back here. On a computer, scan the code from the crew pass in EUC Planet. Nothing is saved, and the access is signed out right after the test.</p>
+<button id="new">1. Get a code</button>
+<a class="b" id="open" hidden>2. Open EUC Planet</a>
+<canvas id="qr" hidden></canvas>
+<div id="st" role="status">No code yet</div>
+<button class="s" id="fake">Open with an expired code</button>
+<div id="log"></div>
+<script>
+const API='/api/v1/game/', $=i=>document.getElementById(i);
+let p=null,busy=false;
+const say=(t,c='')=>{$('st').textContent=t;$('st').className=c};
+const log=t=>{$('log').textContent=new Date().toLocaleTimeString()+'  '+t+'\n'+$('log').textContent};
+const post=(u,b,h={})=>fetch(API+u,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify(b||{})});
+const keep=()=>{try{p?sessionStorage.setItem('p',JSON.stringify(p)):sessionStorage.removeItem('p')}catch(e){}};
+function qr(rows){const c=$('qr');c.hidden=!rows;if(!rows)return;const n=rows.length;c.width=c.height=n;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,n,n);x.fillStyle='#000';rows.forEach((l,j)=>[...l].forEach((v,i)=>{if(v==='1')x.fillRect(i,j,1,1)}))}
+function show(){qr(p&&p.qr);$('open').hidden=!p;if(p){$('open').href='eucplanet://pair?code='+encodeURIComponent(p.code)+'&host='+encodeURIComponent(location.origin);$('open').textContent='2. Open EUC Planet ('+p.code+')';say('Waiting for the pass')}}
+$('new').onclick=async()=>{try{const r=await post('pair');if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();p={token:j.token,code:j.code,qr:j.qr_rows};keep();show();log('Code '+p.code)}catch(e){say('Could not get a code: '+e.message,'bad')}};
+$('open').onclick=()=>log('Opening EUC Planet');
+$('fake').onclick=()=>{log('Opening EUC Planet with an expired code');location.href='eucplanet://pair?code=ZZTEST'};
+async function poll(){if(!p||busy||document.hidden)return;busy=true;const mine=p;
+ try{const r=await post('pair/poll',{token:mine.token});if(p!==mine)return;
+  if(r.status===410){p=null;keep();show();say('The code expired or was already used','bad');return}
+  if(!r.ok)return;const j=await r.json();
+  if(j.status==='paired'){p=null;keep();show();say('Pass accepted'+(j.rider&&j.rider.name?': '+j.rider.name:''),'ok');log('Pass accepted');
+   const s=await post('signout',{}, {Authorization:'Bearer '+j.key});log(s.ok?'Test access signed out':'Sign out failed: HTTP '+s.status)}
+ }catch(e){log('Network: '+e.message)}finally{busy=false}}
+setInterval(poll,2500);
+document.addEventListener('visibilitychange',()=>{log(document.hidden?'Left the browser':'Back in the browser');poll()});
+try{p=JSON.parse(sessionStorage.getItem('p'))}catch(e){}if(p)show();
+</script></body></html>

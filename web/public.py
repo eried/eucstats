@@ -1764,6 +1764,16 @@ def service_worker():
                     headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
 
+@public_router.get("/test", include_in_schema=False)
+@public_router.get("/test/", include_in_schema=False)
+def pass_test():
+    """An unlisted page that tries a crew pass from start to end, with a real code. It uses the
+    game's pairing and signs its key out at once. Nothing links here, on purpose."""
+    body = (config.BASE_DIR / "web" / "pass_test.html").read_text(encoding="utf-8")
+    return HTMLResponse(body, headers={"Cache-Control": "no-cache",
+                                       "X-Robots-Tag": "noindex, nofollow"})
+
+
 @public_router.get("/", response_class=HTMLResponse)
 def home(request: Request, db: Session = Depends(get_db)):
     import html as _html
